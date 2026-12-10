@@ -16,7 +16,7 @@ from sandbox.security import Security,hash_password,verify_password
 class AuthenticationTests(unittest.TestCase):
     def setUp(self):
         self.client=TestClient(app,client=('test-'+uuid.uuid4().hex,1234))
-        self.name='audit_'+uuid.uuid4().hex[:12]
+        self.name='audit_'+uuid.uuid4().hex[:12]+'@example.test'
         self.password='A long unique test passphrase 123!'
     def register(self,**changes):
         payload=dict(username=self.name,password=self.password,**captcha_fields(self.client,'register'))
@@ -37,10 +37,20 @@ class AuthenticationTests(unittest.TestCase):
     def test_duplicate_case_and_operator_reserved(self):
         self.assertEqual(self.register().status_code,201)
         self.assertEqual(self.register(username=self.name.upper()).status_code,409)
-        self.assertEqual(self.register(username='ADMIN').status_code,409)
+        with patch('sandbox.app.account_for',return_value={'username':'operator@example.test'}):
+            self.assertEqual(self.register(username='operator@example.test').status_code,409)
     def test_invalid_password_username_extra_role(self):
-        for change in ({'password':'short'},{'username':'../oops'},{'role':'admin'}):
+        for change in ({'password':'abc'},{'username':'../oops'},
+                       {'username':'person@domain\\xtest'},{'username':'admin'},{'role':'admin'}):
             self.assertEqual(self.register(**change).status_code,422)
+    def test_long_email_can_register_and_sign_in(self):
+        self.name='audit_'+uuid.uuid4().hex+'@'+'b'*50+'.example.test'
+        self.assertGreater(len(self.name),80)
+        r=self.register();self.assertEqual(r.status_code,201,r.text)
+        self.client.headers['x-csrf-token']=r.json()['csrf']
+        self.assertEqual(self.client.post('/api/logout').status_code,200)
+        r=self.client.post('/api/login',json=dict(username=self.name,password=self.password,**captcha_fields(self.client)))
+        self.assertEqual(r.status_code,200,r.text)
     def test_captcha_required_wrong_and_single_use(self):
         self.assertEqual(self.client.post('/api/login',json=dict(username='admin',password='wrong')).status_code,422)
         fields=captcha_fields(self.client)

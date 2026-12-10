@@ -535,7 +535,7 @@ def provenance(spec, root, data_root, main):
     root = Path(root)
     fixture = Path(data_root)/'datasets'/f"{spec['dataset']}.json"
     sources = {}
-    for name in ('engine.py', 'analyses.py', 'guided.py', 'chart_registry.py', 'interpret.py'):
+    for name in ('engine.py', 'analyses.py', 'guided.py', 'chart_registry.py', 'interpret.py', 'restricted.py'):
         path = Path(__file__).with_name(name)
         if path.exists():
             sources[name] = hashlib.sha256(path.read_bytes()).hexdigest()

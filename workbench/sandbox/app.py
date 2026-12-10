@@ -187,7 +187,7 @@ async def guarded_request(request,call_next):
 
 class Login(BaseModel):
     model_config = ConfigDict(extra='forbid')
-    username: str = Field(min_length=1,max_length=80)
+    username: str = Field(min_length=1,max_length=254)
     password: str = Field(min_length=1,max_length=150)
     captcha_id: str = Field(min_length=1,max_length=80)
     captcha_answer: str = Field(min_length=1,max_length=12)

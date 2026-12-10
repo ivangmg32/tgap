@@ -9,11 +9,11 @@ async function refreshAuthCaptcha(){
 function setAuthMode(mode){
   authMode=mode;const registration=mode==='register';
   $('auth-title').textContent=registration?'Create your account.':'Welcome to the lab.';
-  $('auth-description').textContent=registration?'Choose a username and password to start your own experiments.':'Sign in to return to your experiments, or create your own account.';
+  $('auth-description').textContent=registration?'Use your email address and choose a password to start your own experiments.':'Sign in to return to your experiments, or create your own account.';
   $('auth-login').setAttribute('aria-pressed',String(!registration));$('auth-register').setAttribute('aria-pressed',String(registration));
   $('username-help').hidden=!registration;$('password-help').hidden=!registration;$('confirm-password-field').hidden=!registration;
   $('confirm-password').disabled=!registration;$('confirm-password').required=registration;
-  $('username').maxLength=registration?254:254;$('username').minLength=registration?6:1;
+  $('username').type=registration?'email':'text';$('username').maxLength=254;$('username').minLength=registration?6:1;
   $('password').minLength=registration?4:1;$('password').maxLength=registration?128:150;$('password').autocomplete=registration?'new-password':'current-password';
   $('sign-in').textContent=registration?'Create account & enter':'Sign in';$('login-error').textContent='';refreshAuthCaptcha();
 }

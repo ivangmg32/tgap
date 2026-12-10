@@ -165,6 +165,25 @@ class GuidedRealDataTests(unittest.TestCase):
         self.assertEqual(g['selected_concept'], 'Remove one edge')
         self.assertIn('Remove one edge', g['matrix']['concepts'])
 
+    def test_cycles_complete_full_comparisons_and_dependent_charts(self):
+        from sandbox.custom_samples import SAMPLES
+        code = next(s['code'] for s in SAMPLES if s['id'] == 'independent_cycles')
+        spec = guided_spec(concept='custom', delta=0.16, custom_code=code,
+                           sweep=dict(models=list(MODELS), concepts=list(TRANSFORMS),
+                                      deltas=[0.1, 0.16, 0.25, 0.5], repeats=2))
+        g = execute_guided(spec, SOURCE, DATA)['guided']
+        self.assertEqual(g['stage_errors'], [])
+        self.assertEqual(len(g['matrix']['rows']), 288)
+        self.assertTrue(all(c['measured'] == c['expected'] for c in g['matrix']['calls']))
+        self.assertEqual(len(g['temporal']['panels']), len(MODELS))
+        self.assertEqual(len(g['structure']['view']['snapshots']), 6)
+        self.assertTrue(g['stability']['deterministic_repeat'])
+        self.assertIn('restricted.py', g['provenance']['workbench_sha256'])
+        charts = {c['id']: c for c in g['charts']}
+        for chart_id in ('requested_vs_achieved', 'validity_map', 'local_graph',
+                         'bridge_matrix', 'temporal_local', 'leakage', 'seed_stability'):
+            self.assertEqual(charts[chart_id]['status'], 'ok', charts[chart_id]['scope'])
+
 
 class InterpretationTests(unittest.TestCase):
     @classmethod

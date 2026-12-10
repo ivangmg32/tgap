@@ -132,12 +132,53 @@ class FadeThePast(TemporalGraphTransformation):
 '''),
 ]
 
+SAMPLES.append(dict(
+    id='independent_cycles', title='Add or remove independent cycles', level='Intermediate',
+    idea='Adds edges within connected components to create cycles, or removes cycle edges. Keeps the nodes and connected components fixed. Nonzero requests try at least one edit; achieved change is measured in independent-cycle units.',
+    code='''from core import TemporalGraphTransformation
+import networkx as nx
+
+class IndependentCycles(TemporalGraphTransformation):
+    name = "Independent cycles"
+    deltaMode = "absolute"
+    preservesEdgeCount = False
+
+    def propertyValue(self, x):
+        graphs = x if isinstance(x, list) else [x]
+        return sum(len(nx.cycle_basis(g)) for g in graphs) / max(1, len(graphs))
+
+    def transformGraph(self, graph, delta):
+        g = graph.copy()
+        if delta == 0:
+            return g
+        count = len(nx.cycle_basis(g))
+        howMany = max(1, round(abs(delta) * count))
+        for _ in range(howMany):
+            if delta > 0:
+                added = False
+                for a, b in nx.non_edges(g):
+                    if nx.has_path(g, a, b):
+                        g.add_edge(a, b)
+                        added = True
+                        break
+                if not added:
+                    break
+            else:
+                cycles = nx.cycle_basis(g)
+                if not cycles:
+                    break
+                cycle = cycles[0]
+                g.remove_edge(cycle[0], cycle[1])
+        return g
+'''))
+
+
 API_REFERENCE = [
     ('Graph basics', ['g = graph.copy()', 'g.nodes()  /  g.edges()', 'g.number_of_nodes()  /  g.number_of_edges()', 'g.degree()  /  g.degree(node)', 'g.neighbors(node)']),
     ('Editing', ['g.has_edge(u, v)', 'g.add_edge(u, v)  /  g.add_edges_from(list)', 'g.remove_edge(u, v)  /  g.remove_edges_from(list)']),
-    ('NetworkX helpers', ['nx.density(g)', 'nx.average_clustering(g)', 'nx.isolates(g)', 'nx.number_of_selfloops(g)']),
-    ('Python you can use', ['if / else, for loops, list/set/dict comprehensions', 'len sum min max abs round sorted range enumerate zip', 'int float list set tuple isinstance any all']),
-    ('Not available', ['import (other than the two header lines), files, network', 'while loops, lambda, try/except, decorators', 'private attributes (names starting with _)']),
+    ('NetworkX helpers', ['nx.density(g)', 'nx.average_clustering(g)', 'nx.isolates(g)', 'nx.number_of_selfloops(g)', 'nx.cycle_basis(g)', 'nx.connected_components(g) / nx.number_connected_components(g)', 'nx.has_path(g, source, target) / nx.non_edges(g)']),
+    ('Python you can use', ['if / else, for loops, break / continue, list/set/dict comprehensions', 'len sum min max abs round sorted range enumerate zip', 'int float list set tuple isinstance any all', '_ as a throwaway variable']),
+    ('Not available', ['import (other than the two header lines), files, network', 'while loops, lambda, try/except, decorators', 'private attributes and names starting with _ (except the variable _)']),
 ]
 
 RULES = [

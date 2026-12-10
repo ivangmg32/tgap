@@ -30,9 +30,11 @@ files; frontend assets are served directly and do not require a build step.
 
 The welcome screen now offers **Sign in** and **Create account**. Registration
 creates participant accounts only and automatically opens the tutorial. New
-passwords (15-128 characters) use independently salted PBKDF2-HMAC-SHA256 hashes
+passwords (4-128 characters) use independently salted PBKDF2-HMAC-SHA256 hashes
 with 600,000 iterations, stored in `data/laboratory.sqlite3`, never `users.txt`.
-No email is collected. There is currently no self-service password recovery.
+Self-service accounts use a lowercase email address to sign in; study records
+use a random participant code. Legacy operator usernames remain supported for
+sign-in. There is currently no self-service password recovery.
 
 Both actions require a local six-character image CAPTCHA: five-minute expiry,
 one use, session-cookie/IP/purpose binding, HMAC-only answer storage, no answer
