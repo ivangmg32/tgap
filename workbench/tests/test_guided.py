@@ -76,6 +76,14 @@ class GuidedEngineTests(unittest.TestCase):
                 self.assertIsNone(row['impact'])
                 self.assertIsNone(row['prediction'])
 
+    def test_sparsity_uses_compared_concepts_at_one_intensity(self):
+        evaluation=self.result['analyses']['paper_evaluation']
+        self.assertEqual(evaluation['sparsity_scope']['requested_delta'],.1)
+        self.assertEqual(len(evaluation['sparsity_by_model']),3)
+        concepts={c for group in evaluation['sparsity']['groups'] for c in group['concept_magnitudes']}
+        self.assertEqual(concepts,{'Bridge Width','Bridge Trend','Density'})
+        self.assertEqual(sum(group['concepts'] for group in evaluation['selected_concept_sparsity']['groups']),1)
+
     def test_every_inventory_entry_has_a_chart_with_a_full_explanation(self):
         self.assertEqual(set(self.charts), set(INVENTORY_BY_ID))
         for chart in self.g['charts']:

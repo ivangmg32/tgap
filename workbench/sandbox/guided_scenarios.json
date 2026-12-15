@@ -2,6 +2,47 @@
   "_comment": "Predefined guided-study scenarios. Administrators may edit this file; the server re-reads it on each request. 'spec' uses the same fields as POST /api/guided/experiments. 'locked' lists fields participants cannot change when the scenario is used. Each scenario reproduces a configuration from the paper; none contains results.",
   "scenarios": [
     {
+      "id": "manuscript-event-tgn",
+      "title": "Manuscript protocol: event TGN and cycle explanations",
+      "description": "Real-event TGN with frozen checkpoints, manuscript v3 cycles, intensity-holdout response and expert-label evaluation. Neural inference replays event history; the lightweight model remains the faster baseline. No market-manipulation labels are included.",
+      "locked": [],
+      "spec": {
+        "dataset": "ethereum_bytom",
+        "model": "transaction_tgn",
+        "concept": "cycle_sequential",
+        "direction": "decrease",
+        "delta": 0.1,
+        "seed": 42,
+        "graph_mode": "directed",
+        "cycle_max_length": 4,
+        "cycle_max_span": 86400,
+        "cycle_window_days": 60,
+        "cycle_stride_days": 30,
+        "amount_strategy": "global_mean",
+        "sweep": {
+          "models": [
+            "transaction_tgn",
+            "transaction_light"
+          ],
+          "concepts": [
+            "cycle_projection",
+            "cycle_sequential",
+            "cycle_window"
+          ],
+          "deltas": [
+            0.1
+          ],
+          "repeats": 0,
+          "variation": "transformation",
+          "sizes": [],
+          "matched": false
+        },
+        "cycle_protocol": "manuscript_v3",
+        "cycle_budget": 12,
+        "cycle_window_kind": "projection"
+      }
+    },
+    {
       "id": "learned-transaction-cycles",
       "title": "Learned transaction predictor: fast cycle explanations",
       "description": "A pretrained lightweight model reads real event times and scores fixed future transfers. Compare cycle interventions with analytical models on the same pre-test history. No training runs in the web request.",

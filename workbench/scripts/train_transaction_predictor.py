@@ -10,7 +10,7 @@ ROOT=Path(__file__).resolve().parents[2];sys.path.insert(0,str(ROOT))
 from core.TransactionPredictor import features,fit_logistic,probabilities,metrics,FEATURES,VERSION
 
 
-def train(source,directed):
+def prepare(source,directed):
     raw=source.read_bytes();rows=[line.split() for line in raw.decode().splitlines() if line.strip()]
     nodes=sorted({n for row in rows for n in row[:2]});ids={n:i for i,n in enumerate(nodes)}
     events=sorted([(ids[u],ids[v],int(t),int(a)) for u,v,t,a in rows if u!=v],key=lambda r:r[2])
@@ -36,6 +36,12 @@ def train(source,directed):
     train_windows=[w for w in windows if w['start']<starts[a]]
     val=[w for w in windows if starts[a]<=w['start']<starts[b]]
     test=[w for w in windows if w['start']>=starts[b]]
+    return raw,nodes,events,starts,a,b,train_windows,val,test
+
+
+def train(source,directed):
+    raw,nodes,events,starts,a,b,train_windows,val,test=prepare(source,directed)
+    step=7*86400
     stack=lambda ws:(np.concatenate([w['x'] for w in ws]),np.concatenate([w['y'] for w in ws]))
     tx,ty=stack(train_windows);vx,vy=stack(val);sx,sy=stack(test)
     candidates=[]

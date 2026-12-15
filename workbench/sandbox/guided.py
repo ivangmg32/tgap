@@ -87,6 +87,8 @@ MODEL_INFO['transaction_light']=dict(output='Mean score for a fixed set of held-
     unit='sampled link score 0..1',reads='observed events before the frozen forecast origin',operator='pretrained logistic regression',metric='future transaction links')
 
 
+MODEL_INFO['transaction_tgn']={**MODEL_INFO['transaction_light'],'operator':'pretrained TGN memory + temporal graph attention'}
+
 def stable_hash(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
@@ -129,7 +131,7 @@ def model_catalogue():
     out = []
     for k, (n, d) in ALL_MODELS.items():
         reg = REG.get(k, {})
-        out.append({**dict(id=k, description=d,learned=k in LEARNED_MODELS,datasets=['ethereum_bytom'] if k in LEARNED_MODELS else None), **MODEL_INFO[k], 'name': reg.get('name', n), 'technical': n,
+        out.append({**dict(id=k, description=d,available=k in supported_models('ethereum_bytom'),learned=k in LEARNED_MODELS,datasets=['ethereum_bytom'] if k in LEARNED_MODELS else None), **MODEL_INFO[k], 'name': reg.get('name', n), 'technical': n,
                     **{f: reg[f] for f in ('reads', 'calculates', 'output') if f in reg}})
     return out
 
@@ -183,6 +185,8 @@ def preview(spec, core, data_root):
     graphs, comm, labels, meta = world(spec, core, data_root)
     outputs = []
     for key in supported_models(spec['dataset']):
+        if key=='transaction_tgn' and not spec.get('transaction_history'):
+            outputs.append(dict(model=key,prediction=None,reason='Select a learned model to preview frozen pre-test history.'));continue
         model, _ = build(dict(spec, model=key, transformations=[], custom_code=''), core, comm)
         outputs.append(dict(model=key, prediction=clean(float(model.predict(graphs)))))
     _, transforms = build(dict(spec, model='persistence_bridge', transformations=list(TRANSFORMS), custom_code=''), core, comm)
@@ -328,7 +332,7 @@ def execute_guided(spec, root, data_root, progress=None):
                      seed=spec['seed'], custom_code=spec.get('custom_code', '') if custom else '',
                      target_snapshot=spec.get('target_snapshot'))
 
-    for key in ('graph_mode','cycle_max_length','cycle_max_span','cycle_window_days','cycle_stride_days','amount_strategy'):
+    for key in ('cycle_protocol','cycle_budget','cycle_window_kind','graph_mode','cycle_max_length','cycle_max_span','cycle_window_days','cycle_stride_days','amount_strategy'):
         if key in spec: main_spec[key]=spec[key]
 
     if spec['model'] in LEARNED_MODELS or any(k in LEARNED_MODELS for k in sweep['models']):main_spec['transaction_history']=True
@@ -340,7 +344,10 @@ def execute_guided(spec, root, data_root, progress=None):
 
     main = stage('main', 'Running the selected explanation (both directions) and local measurements',
                  lambda: execute(main_spec, root, data_root), required=True)
-    if main_spec.get('transaction_history') and 'learned_model' not in main:main['learned_model']=transaction_model(main_spec).report()
+    learned_ids=list(dict.fromkeys(k for k in [spec['model']]+sweep['models'] if k in LEARNED_MODELS))
+    if learned_ids:
+        main['compared_learned_models']=[dict(model=k,report=transaction_model(dict(main_spec,model=k)).report()) for k in learned_ids]
+        if 'learned_model' not in main:main['learned_model']=main['compared_learned_models'][0]['report']
     selected_name = main['rows'][0]['concept'] if spec['concept'] != 'custom' else [r['concept'] for r in main['rows']][-1]
     primary = next(r for r in main['rows'] if r['concept'] == selected_name and r['direction'] == spec['direction'])
 
@@ -550,6 +557,17 @@ def execute_guided(spec, root, data_root, progress=None):
 
     structure = stage('structure', 'Comparing original and transformed graphs', run_structure)
 
+    if matrix and main.get('analyses',{}).get('paper_evaluation'):
+        from sandbox.paper_evaluation import threshold_sparsity
+        paper=main['analyses']['paper_evaluation']
+        paper['selected_concept_sparsity']=paper['sparsity']
+        paper['sparsity_by_model']=[dict(model=k,report=threshold_sparsity([
+            r for r in matrix['rows'] if r['model']==k and abs(abs(r['requested_delta'])-spec['delta'])<1e-12])) for k in model_keys]
+        paper['sparsity']=next(p['report'] for p in paper['sparsity_by_model'] if p['model']==spec['model'])
+        paper['sparsity_scope']=dict(model=spec['model'],requested_delta=spec['delta'],
+            source='Compared concepts in the model × concept matrix at the selected request intensity; invalid and no-op directions excluded.')
+
+
     progress('charts', 'Building charts and data-grounded explanations')
     from sandbox.chart_registry import build_charts
     from sandbox.interpret import overall_conclusion, experiment_status
@@ -574,7 +592,7 @@ def provenance(spec, root, data_root, main):
     root = Path(root)
     fixture = Path(data_root)/'datasets'/f"{spec['dataset']}.json"
     sources = {}
-    for name in ('engine.py','analyses.py','guided.py','chart_registry.py','interpret.py','restricted.py','cycle_analysis.py','graph_views.py','export_measurements.py','easy.py'):
+    for name in ('engine.py','analyses.py','guided.py','chart_registry.py','interpret.py','restricted.py','cycle_analysis.py','graph_views.py','export_measurements.py','easy.py','paper_evaluation.py','label_evaluation.py'):
         path = Path(__file__).with_name(name)
         if path.exists():
             sources[name] = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -587,7 +605,7 @@ def provenance(spec, root, data_root, main):
     import platform
     import importlib.metadata as md
     versions = {}
-    for name in ('networkx', 'numpy'):
+    for name in ('networkx', 'numpy', 'torch', 'torch_geometric'):
         try:
             versions[name] = md.version(name)
         except Exception:

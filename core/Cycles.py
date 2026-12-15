@@ -96,7 +96,10 @@ def observation_range(graphs):
 class CycleTransformation(TemporalGraphTransformation):
     preservesEdgeCount = False
     def __init__(self, communities=None, seed=42, mode='projection', max_length=4,
-                 max_span=86400, amount_strategy='global_mean', window_seconds=5184000, stride_seconds=2592000, **kwargs):
+                 max_span=86400, amount_strategy='global_mean', window_seconds=5184000, stride_seconds=2592000,
+                 protocol='legacy_v2', paper_budget=12, window_kind='projection', **kwargs):
+        if protocol not in ('legacy_v2','manuscript_v3'):raise ValueError('Unknown cycle protocol.')
+        self.protocol,self.paper_budget,self.window_kind=protocol,paper_budget,window_kind
         if max_length < 2 or max_length > 6:
             raise ValueError('Cycle length must be between 2 and 6.')
         if max_span <= 0 or window_seconds <= 0 or stride_seconds <= 0:
@@ -110,7 +113,14 @@ class CycleTransformation(TemporalGraphTransformation):
         self.name = {'projection':'Projection Cycles', 'sequential':'Sequential Cycles',
                      'window':'Window Cycles'}[mode]
 
+    def paper_variant(self):
+        from .PaperCycles import PaperCycleTransformation
+        return PaperCycleTransformation(mode=self.mode,seed=self.seed,max_length=self.max_length,
+            amount_strategy=self.amount_strategy,window_seconds=self.window_seconds,stride_seconds=self.stride_seconds,
+            budget=self.paper_budget,window_kind=self.window_kind)
+
     def report(self, x):
+        if self.protocol=='manuscript_v3':return self.paper_variant().report(x)
         graphs = x if isinstance(x, list) else [x]
         if not graphs:raise ValueError('At least one snapshot is required.')
         panels = graphs if self.mode == 'window' else [projection(graphs)]
@@ -161,6 +171,7 @@ class CycleTransformation(TemporalGraphTransformation):
         return self.transform([graph], delta)[0]
 
     def transform(self, graphs, delta):
+        if self.protocol=='manuscript_v3':return self.paper_variant().transform(graphs,delta)
         out = [g.copy() for g in graphs]
         if not delta:
             return out

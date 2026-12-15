@@ -71,6 +71,9 @@ with db() as conn:
         task TEXT NOT NULL, answer TEXT NOT NULL, correct INTEGER NOT NULL, confidence INTEGER NOT NULL,
         elapsed REAL NOT NULL, submitted REAL NOT NULL, UNIQUE(study_id,task));
     ''')
+    conn.execute('''CREATE TABLE IF NOT EXISTS label_evaluations(
+        id TEXT PRIMARY KEY, job_id TEXT NOT NULL REFERENCES jobs(id), owner TEXT NOT NULL,
+        created REAL NOT NULL, payload TEXT NOT NULL)''')
     # Guided-study additions: job kind, live progress, and consented interaction events.
     columns = {row[1] for row in conn.execute('PRAGMA table_info(jobs)')}
     if 'kind' not in columns:
@@ -207,7 +210,10 @@ class Experiment(BaseModel):
     graph_mode: Literal['auto','directed','undirected'] = 'auto'
     cycle_window_days: int = Field(default=60,ge=1,le=365)
     cycle_stride_days: int = Field(default=30,ge=1,le=365)
-    cycle_max_length: int = Field(default=4,ge=3,le=6)
+    cycle_protocol: Literal['legacy_v2','manuscript_v3'] = 'legacy_v2'
+    cycle_budget: int = Field(default=12,ge=1,le=50)
+    cycle_window_kind: Literal['projection','sequential'] = 'projection'
+    cycle_max_length: int = Field(default=4,ge=2,le=6)
     cycle_max_span: int = Field(default=86400,ge=1,le=31536000)
     amount_strategy: Literal['global_mean','neighbor_mean','existing_cycle'] = 'global_mean'
     model: str = 'persistence_bridge'
@@ -323,10 +329,13 @@ JOB_LIMITS = {'applications':dict(seconds=90,cpu=80,output=16*1024*1024),
 
 
 def run_job(job_id, spec, kind='lab'):
-    limits = JOB_LIMITS[kind]
+    neural=spec.get('model')=='transaction_tgn' or 'transaction_tgn' in (spec.get('sweep') or {}).get('models',[])
+    limits = dict(JOB_LIMITS[kind])
+    if neural:limits.update(seconds=480 if kind=='guided' else 240,cpu=460 if kind=='guided' else 230)
+    rss_limit=1100 if neural else 768
     incoming, outgoing = JOBS/f'{job_id}.input.json',JOBS/f'{job_id}.output.json'
     progress_file = JOBS/f'{job_id}.progress.json'
-    incoming.write_text(json.dumps(dict(spec=spec,kind=kind,cpu_seconds=limits['cpu'],tgap_source=CONFIG['tgap_source'],data_root=str(DATA))),encoding='utf-8')
+    incoming.write_text(json.dumps(dict(spec=spec,kind=kind,neural=neural,cpu_seconds=limits['cpu'],tgap_source=CONFIG['tgap_source'],data_root=str(DATA))),encoding='utf-8')
     with db() as conn:
         conn.execute("UPDATE jobs SET status='running' WHERE id=?",(job_id,))
     process = None
@@ -353,8 +362,8 @@ def run_job(job_id, spec, kind='lab'):
                     conn.execute('UPDATE jobs SET progress=? WHERE id=?',(stage,job_id))
             try:
                 memory = monitor.memory_info().rss + sum(p.memory_info().rss for p in monitor.children(recursive=True))
-                if memory > 768*1024*1024:
-                    raise MemoryError('Experiment exceeded the 768 MiB memory limit.')
+                if memory > rss_limit*1024*1024:
+                    raise MemoryError(f'Experiment exceeded the {rss_limit} MiB memory limit.')
             except psutil.NoSuchProcess:
                 break
             time.sleep(0.15)
@@ -577,6 +586,7 @@ def withdraw(request: Request):
         for row in conn.execute('SELECT id FROM studies WHERE owner=?',(owner,)).fetchall():
             conn.execute('DELETE FROM responses WHERE study_id=?',(row['id'],))
             conn.execute('DELETE FROM guided_events WHERE study_id=?',(row['id'],))
+        conn.execute('DELETE FROM label_evaluations WHERE owner=?',(owner,))
         conn.execute('DELETE FROM jobs WHERE owner=?',(owner,))
         conn.execute('DELETE FROM studies WHERE owner=?',(owner,))
         delete_compare_records(conn,owner)
@@ -763,7 +773,7 @@ def guided_profile(dataset,seed=42):
 
 def scenarios():
     try:
-        return json.loads(SCENARIOS.read_text(encoding='utf-8')).get('scenarios',[]) if SCENARIOS.exists() else []
+        return [s for s in json.loads(SCENARIOS.read_text(encoding='utf-8')).get('scenarios',[]) if s['spec']['model'] in supported_models(s['spec']['dataset'])] if SCENARIOS.exists() else []
     except (OSError,ValueError):
         return []
 
@@ -771,7 +781,7 @@ def scenarios():
 class GuidedSweep(BaseModel):
     model_config = ConfigDict(extra='forbid')
     deltas: list[float] = Field(default=list(GUIDED.PAPER_DELTAS),min_length=1,max_length=5)
-    models: list[str] = Field(default=list(MODELS),min_length=1,max_length=7)
+    models: list[str] = Field(default=list(MODELS),min_length=1,max_length=8)
     concepts: list[str] = Field(default=list(TRANSFORMS),max_length=8)
     repeats: int = Field(default=2,ge=0,le=GUIDED.MAX_REPEATS)
     variation: Literal['transformation','graph'] = 'transformation'
@@ -782,7 +792,10 @@ class GuidedSweep(BaseModel):
 class GuidedExperiment(BaseModel):
     model_config = ConfigDict(extra='forbid')
     graph_mode: Literal['auto','directed','undirected'] = 'auto'
-    cycle_max_length: int = Field(default=4,ge=3,le=6)
+    cycle_protocol: Literal['legacy_v2','manuscript_v3'] = 'legacy_v2'
+    cycle_budget: int = Field(default=12,ge=1,le=50)
+    cycle_window_kind: Literal['projection','sequential'] = 'projection'
+    cycle_max_length: int = Field(default=4,ge=2,le=6)
     cycle_max_span: int = Field(default=86400,ge=1,le=31536000)
     cycle_window_days: int = Field(default=60,ge=1,le=365)
     cycle_stride_days: int = Field(default=30,ge=1,le=365)
@@ -882,7 +895,10 @@ class GuidedPreview(BaseModel):
     transaction_history: bool = False
     model_config = ConfigDict(extra='forbid')
     graph_mode: Literal['auto','directed','undirected'] = 'auto'
-    cycle_max_length: int = Field(default=4,ge=3,le=6)
+    cycle_protocol: Literal['legacy_v2','manuscript_v3'] = 'legacy_v2'
+    cycle_budget: int = Field(default=12,ge=1,le=50)
+    cycle_window_kind: Literal['projection','sequential'] = 'projection'
+    cycle_max_length: int = Field(default=4,ge=2,le=6)
     cycle_max_span: int = Field(default=86400,ge=1,le=31536000)
     cycle_window_days: int = Field(default=60,ge=1,le=365)
     cycle_stride_days: int = Field(default=30,ge=1,le=365)
@@ -979,6 +995,70 @@ def flatten(prefix,value,out):
     return out
 
 
+class ExpertLabels(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    request_hash: str = Field(min_length=64, max_length=64, pattern=r'^[0-9a-f]{64}$')
+    csv_text: str = Field(min_length=1, max_length=60000)
+
+
+def label_job(job_id, request):
+    identity = session(request)
+    row = own_job(job_id, identity)
+    if row['kind'] != 'guided' or row['status'] != 'complete' or not row['result']:
+        raise HTTPException(409, 'Choose a completed User Study experiment.')
+    return identity, json.loads(row['result'])
+
+
+@app.get('/api/guided/experiments/{job_id}/labels/template')
+def label_template(job_id: str, request: Request):
+    _, result = label_job(job_id, request)
+    from sandbox.label_evaluation import template
+    return Response(template(result), media_type='text/csv', headers={
+        'Content-Disposition': f'attachment; filename="tgap-labels-{job_id[:8]}.csv"'})
+
+
+@app.get('/api/guided/experiments/{job_id}/labels')
+def label_history(job_id: str, request: Request):
+    identity, _ = label_job(job_id, request)
+    with db() as conn:
+        rows = conn.execute('SELECT id,created,payload FROM label_evaluations WHERE job_id=? AND owner=? ORDER BY created DESC',
+                            (job_id, owner_key(identity['username']))).fetchall()
+    return [dict(id=r['id'], created=r['created'], **json.loads(r['payload'])) for r in rows]
+
+
+@app.post('/api/guided/experiments/{job_id}/labels', status_code=201)
+def label_upload(job_id: str, form: ExpertLabels, request: Request):
+    identity, result = label_job(job_id, request)
+    SECURITY.rate('label-upload:' + identity['username'], 30, 3600)
+    if form.request_hash != result.get('request_hash'):
+        raise HTTPException(409, 'Labels belong to a different experiment configuration. Download this run template.')
+    from sandbox.label_evaluation import evaluate
+    try:
+        payload = evaluate(result, form.csv_text)
+    except (ValueError, csv.Error) as error:
+        raise HTTPException(422, str(error))
+    identifier, created = str(uuid.uuid4()), time.time()
+    with db() as conn:
+        count = conn.execute('SELECT COUNT(*) FROM label_evaluations WHERE job_id=? AND owner=?',
+                             (job_id, owner_key(identity['username']))).fetchone()[0]
+        if count >= 30:
+            raise HTTPException(409, 'This run already has 30 label evaluations. Start a new experiment.')
+        conn.execute('INSERT INTO label_evaluations VALUES (?,?,?,?,?)',
+                     (identifier, job_id, owner_key(identity['username']), created, json.dumps(payload, allow_nan=False)))
+    return dict(id=identifier, created=created, **payload)
+
+
+@app.delete('/api/guided/experiments/{job_id}/labels/{evaluation_id}', status_code=204)
+def label_delete(job_id: str, evaluation_id: str, request: Request):
+    identity, _ = label_job(job_id, request)
+    with db() as conn:
+        deleted = conn.execute('DELETE FROM label_evaluations WHERE id=? AND job_id=? AND owner=?',
+                               (evaluation_id, job_id, owner_key(identity['username']))).rowcount
+    if not deleted:
+        raise HTTPException(404, 'Label evaluation not found.')
+    return Response(status_code=204)
+
+
 @app.get('/api/guided/experiments/{job_id}/download/{kind}')
 def guided_download(job_id: str,kind: str,request: Request):
     row = own_job(job_id,session(request))
@@ -988,6 +1068,10 @@ def guided_download(job_id: str,kind: str,request: Request):
     if 'guided' not in result:
         raise HTTPException(409,'This is not a guided-study experiment.')
     g = result['guided']
+    with db() as conn:
+        annotations = conn.execute('SELECT id,created,payload FROM label_evaluations WHERE job_id=? AND owner=? ORDER BY created',
+                                   (job_id, row['owner'])).fetchall()
+    result['posthoc_label_evaluations'] = [dict(id=a['id'], created=a['created'], **json.loads(a['payload'])) for a in annotations]
     if kind=='json':
         return Response(json.dumps(result,indent=2,allow_nan=False),media_type='application/json',
                         headers={'Content-Disposition':f'attachment; filename="tgap-guided-{job_id[:8]}.json"'})
@@ -1005,6 +1089,10 @@ def guided_download(job_id: str,kind: str,request: Request):
             rows.append(dict(record='chart',stage=chart['id'],status=chart['status'],paper=chart['paper'],**{f'explanation.{k}':v for k,v in chart['explanation'].items()}))
         from sandbox.export_measurements import additional_measurements
         rows.extend(additional_measurements(result))
+        for annotation in result['posthoc_label_evaluations']:
+            for evaluation in annotation['evaluations']:
+                rows.append(dict(record='expert_label_evaluation', stage='posthoc', annotation_sha256=annotation['annotation_sha256'],
+                                 evaluation_sha256=annotation['evaluation_sha256'], **evaluation))
         rows.append(dict(record='conclusion',stage='overall',conclusion=g['conclusion']))
         keys = list(dict.fromkeys(k for r in rows for k in r))
         response = csv_response([{k:r.get(k) for k in keys} for r in rows],f'tgap-guided-{job_id[:8]}.csv')

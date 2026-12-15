@@ -15,6 +15,7 @@ files=[]
 for folder in ('sandbox','static','fixtures','publication','docs'):
     files.extend(p for p in (source/folder).rglob('*') if p.is_file() and '__pycache__' not in p.parts)
 files.append(source/'requirements.txt')
+if (source/'requirements-tgn.txt').exists():files.append(source/'requirements-tgn.txt')
 if (source/'README.md').exists():files.append(source/'README.md')
 if (source/'STUDY_PROTOCOL.md').exists():files.append(source/'STUDY_PROTOCOL.md')
 with zipfile.ZipFile(target,'w',compression=zipfile.ZIP_DEFLATED,compresslevel=9) as archive:

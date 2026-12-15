@@ -17,7 +17,8 @@ if __name__ == '__main__':
         cpu = int(request.get('cpu_seconds',35))
         if os.name != 'nt':
             import resource
-            resource.setrlimit(resource.RLIMIT_AS,(1500*1024*1024,1500*1024*1024))
+            address_limit=(4096 if request.get('neural') else 1500)*1024*1024
+            resource.setrlimit(resource.RLIMIT_AS,(address_limit,address_limit))
             resource.setrlimit(resource.RLIMIT_CPU,(cpu,cpu))
         if request.get('kind') == 'guided':
             from sandbox.guided import execute_guided

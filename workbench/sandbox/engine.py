@@ -47,16 +47,23 @@ MODELS = {
 }
 LEARNED_MODELS = {'transaction_light': ('Learned · temporal transactions',
     'Pretrained lightweight temporal link predictor for Ethereum / Bytom. Fixed future queries; not TGN or fraud detection.')}
+LEARNED_MODELS['transaction_tgn']=('Neural · event TGN','Frozen real-event TGN memory and temporal graph attention; optional PyTorch runtime, offline training.')
 ALL_MODELS = {**MODELS, **LEARNED_MODELS}
 
 
 def supported_models(dataset):
-    return list(MODELS) + (list(LEARNED_MODELS) if dataset=='ethereum_bytom' else [])
+    import importlib.util
+    learned=list(LEARNED_MODELS) if dataset=='ethereum_bytom' else []
+    if 'transaction_tgn' in learned and not (importlib.util.find_spec('torch') and importlib.util.find_spec('torch_geometric')):learned.remove('transaction_tgn')
+    return list(MODELS)+learned
 
 
 def transaction_model(spec):
     from core.TransactionPredictor import TransactionPredictor
     mode='undirected' if spec.get('graph_mode')=='undirected' else 'directed'
+    if spec.get('model')=='transaction_tgn':
+        from core.EventTgnModel import EventTgnModel
+        return EventTgnModel(Path(__file__).resolve().parents[1]/'fixtures'/'models'/f'event_tgn_{mode}.json')
     return TransactionPredictor(Path(__file__).resolve().parents[1]/'fixtures'/'models'/f'transaction_predictor_{mode}.json')
 
 
@@ -103,7 +110,7 @@ def catalogue(data_root):
         datasets.append(dict(id=p.stem, name=meta.get('dataset',p.stem).replace('_',' ').replace('-',' ').title(),
                              description=meta.get('graph_edges_are',meta.get('description','Observed temporal interactions.')),
                              family='real', available=True, nodes=len(fixture['nodes']), snapshots=len(fixture['snapshots'])))
-    return dict(datasets=datasets, models=[dict(id=k,name=n,description=d,learned=k in LEARNED_MODELS,datasets=['ethereum_bytom'] if k in LEARNED_MODELS else None) for k,(n,d) in ALL_MODELS.items()],
+    return dict(datasets=datasets, models=[dict(id=k,name=n,description=d,available=k in supported_models('ethereum_bytom'),learned=k in LEARNED_MODELS,datasets=['ethereum_bytom'] if k in LEARNED_MODELS else None) for k,(n,d) in ALL_MODELS.items()],
                 transformations=[dict(id=k,name=n,description=d) for k,(n,d) in TRANSFORMS.items()],
                 examples=EXAMPLES, custom_template=CUSTOM_TEMPLATE)
 
@@ -227,7 +234,7 @@ def build(spec, core, comm):
     classes = {'bridge_width':core.BridgeWidthTransformation,'centralization':core.CentralizationTransformation,
                'density':core.DensityTransformation,'bridge_trend':core.BridgeTrendTransformation,'churn':core.ChurnTransformation, 'cycle_projection':core.ProjectionCycleTransformation,
                'cycle_sequential':core.SequentialCycleTransformation,'cycle_window':core.WindowCycleTransformation}
-    transforms = [classes[k](comm,seed=spec['seed'], **(dict(max_length=spec.get('cycle_max_length',4),
+    transforms = [classes[k](comm,seed=spec['seed'], **(dict(protocol=spec.get('cycle_protocol','legacy_v2'),paper_budget=spec.get('cycle_budget',12),window_kind=spec.get('cycle_window_kind','projection'),max_length=spec.get('cycle_max_length',4),
         max_span=spec.get('cycle_max_span',86400),window_seconds=spec.get('cycle_window_days',60)*86400,
         stride_seconds=spec.get('cycle_stride_days',30)*86400,amount_strategy=spec.get('amount_strategy','global_mean')) if k.startswith('cycle_') else {})) for k in spec['transformations']]
     if spec.get('custom_code','').strip():
@@ -355,8 +362,8 @@ def execute(spec, root, data_root):
                          impact=record['impact'] if valid else None,noop=record['noop'],status=status,
                          valid_for_analysis=valid,reason=reason,normalizer=record['normalizer']))
     include_cycles=meta.get('directed') or spec['dataset']=='ethereum_bytom' or any(k.startswith('cycle_') for k in spec['transformations'])
-    snapshot_cycle_metrics=(core.ProjectionCycleTransformation(max_length=spec.get('cycle_max_length',4)),
-        core.SequentialCycleTransformation(max_length=spec.get('cycle_max_length',4),max_span=spec.get('cycle_max_span',86400)))
+    snapshot_cycle_metrics=(core.ProjectionCycleTransformation(protocol=spec.get('cycle_protocol','legacy_v2'),max_length=spec.get('cycle_max_length',4)),
+        core.SequentialCycleTransformation(protocol=spec.get('cycle_protocol','legacy_v2'),max_length=spec.get('cycle_max_length',4),max_span=spec.get('cycle_max_span',86400)))
     def history(sequence):
         out=[]
         for i,g in enumerate(sequence):

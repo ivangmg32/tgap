@@ -308,3 +308,19 @@ The optional **Learned transaction predictor** scenario adds a pretrained lightw
 logistic temporal link model for Ethereum/Bytom, with fixed held-out queries and
 chronological validation. See [learned-transactions.md](docs/learned-transactions.md).
 It is not a neural TGN or a fraud detector; no model training runs in web requests.
+
+
+### Manuscript protocol, event TGN and expert evidence
+
+User Study includes an editable **Manuscript protocol: event TGN and cycle
+explanations** scenario. It keeps legacy v2 reproducible while providing
+non-decreasing event-time counting, event normalization, closed windows and
+budgeted cycle interventions. The optional Event TGN uses frozen offline-trained
+checkpoints and needs a CPU PyTorch/PyG runtime. Predictive quality, Gummadi-style
+threshold sparsity, held-out intensity response, group deletion and private
+expert-label evaluation have separate, explicit scopes.
+
+See [the protocol and installation notes](docs/manuscript-protocol.md). No
+manipulation labels are included and real-world association remains unevaluated
+until evidence-backed labels are supplied. Predictive performance currently
+favours the existing lightweight model over the small neural model.

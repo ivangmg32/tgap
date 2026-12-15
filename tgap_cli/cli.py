@@ -72,10 +72,11 @@ def unpack(home,source=None):
         source=Path(source).resolve()
         if not (source/'sandbox'/'app.py').is_file():
             raise ValueError('The sandbox source directory must contain sandbox/app.py.')
-        for directory in ('sandbox','static','fixtures','publication'):
+        for directory in ('sandbox','static','fixtures','publication','docs'):
             if (source/directory).exists():
                 shutil.copytree(source/directory,destination/directory,dirs_exist_ok=True,ignore=shutil.ignore_patterns('__pycache__'))
-        shutil.copy2(source/'requirements.txt',destination/'requirements.txt')
+        for name in ('requirements.txt','requirements-tgn.txt','README.md','STUDY_PROTOCOL.md'):
+            if (source/name).is_file():shutil.copy2(source/name,destination/name)
     else:
         bundle=Path(__file__).with_name('data')/'sandbox.zip'
         expected=bundle.with_suffix('.sha256').read_text(encoding='utf-8').strip()

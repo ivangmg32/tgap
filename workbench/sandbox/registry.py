@@ -7,6 +7,7 @@ core/GraphMetric.py, core/GraphExplainer.py).
 """
 
 MODELS = {
+    'transaction_tgn': dict(name='Temporal Transactions — Event TGN',technical='Neural · event TGN',code='EventTgnModel(checkpoint)',reads='real events strictly before a frozen forecast origin',calculates='replays GRU memory and directional temporal graph attention; scores fixed future pairs',output='a sampled link score from 0 to 1',why='trained temporal graph neural model; not a manipulation classifier'),
     'transaction_light': dict(name='Temporal Transactions — Lightweight Learned Predictor',technical='Learned · temporal transactions',
         code='TransactionPredictor(checkpoint)',reads='observed events before a frozen forecast origin',
         calculates='scores a fixed set of held-out future transfers using frozen temporal activity/path features',

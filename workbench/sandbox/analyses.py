@@ -30,6 +30,27 @@ def detailed_analyses(core,graphs,communities,model,transforms,rows,captured,spe
             return None
     output['nodes']=attempt('node occlusion',lambda:core.nodeAttribution(graphs,measured,topK=12,seed=spec['seed']))
     output['edges']=attempt('edge occlusion',lambda:core.edgeAttribution(graphs,measured,communities,topK=16,seed=spec['seed']))
+    # Group deletions test interactions beyond the single-edge ranking probes.
+    import random
+    candidates=(output['edges'] or {}).get('rows',[])
+    ranked=sorted(candidates,key=lambda r:(-abs(r['impact']),str(r['u']),str(r['v'])))
+    random_order=list(ranked);random.Random(spec['seed']+997).shuffle(random_order)
+    baseline=float(rows[0]['baseline'])
+    curves=[]
+    for name,order in [('occlusion_ranked',ranked),('seeded_random',random_order)]:
+        curve=dict(order=name,rows=[dict(deleted=0,prediction=baseline,absolute_change=0)],edges=[dict(u=r['u'],v=r['v']) for r in order])
+        for k in sorted({min(k,len(order)) for k in (1,2,4,8) if len(order)}):
+            changed=[g.copy() for g in graphs]
+            for edge in order[:k]:
+                for g in changed:
+                    if g.has_edge(edge['u'],edge['v']):g.remove_edge(edge['u'],edge['v'])
+            value=attempt('group deletion '+name,lambda:measured.predict(changed))
+            if value is None:break
+            curve['rows'].append(dict(deleted=k,prediction=value,absolute_change=abs(value-baseline)))
+        curves.append(curve)
+    output['deletion_faithfulness']=dict(method='Ranked cumulative edge deletion versus one seeded random ordering of the same measured candidate subset.',
+        curves=curves,candidates=len(ranked),coverage=(output.get('edges') or {}).get('coverage'),
+        note='Ranking uses measured single-edge occlusions; group sizes above one test joint effects. This is model sensitivity, not causal truth. One random order is descriptive, not a significance test. Candidate coverage and completed budgets limit interpretation.')
     count=len(graphs)
     indices=sorted({round(i*(count-1)/max(1,min(count,8)-1)) for i in range(min(count,8))})
     baseline=rows[0]['baseline']
@@ -91,6 +112,8 @@ def detailed_analyses(core,graphs,communities,model,transforms,rows,captured,spe
                 return samples
             samples=attempt('delta sweep '+trans.name,sweep)
             if samples:output['sweep'].extend(samples)
+    from sandbox.paper_evaluation import response_evaluation, threshold_sparsity
+    output['paper_evaluation']=dict(response=response_evaluation(rows,output['sweep'],spec['delta']),sparsity=threshold_sparsity(rows))
     output['model_calls']=measured.calls
     output['seconds']=round(time.monotonic()-started,3)
     output['unavailable']=list({(r['analysis'],r['reason']):r for r in output['unavailable']}.values())
