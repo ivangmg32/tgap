@@ -83,3 +83,22 @@ class CachedMeasurementTests(unittest.TestCase):
         other=[nx.path_graph(3)];cached.propertyValue(other)
         other[0].add_edge(0,2)
         self.assertEqual(cached.propertyValue(other),3)
+
+
+class StructuralCohesionTests(unittest.TestCase):
+    def test_large_transaction_amounts_do_not_change_topological_cohesion(self):
+        import math
+        from core import CohesionMetric
+        from sandbox.guided import ExactCohesion
+        # A four-node path has a known Fiedler value 2 - sqrt(2).
+        for directed in (False,True):
+            graph=nx.path_graph(4,create_using=nx.DiGraph if directed else nx.Graph)
+            for i,(_,_,attrs) in enumerate(graph.edges(data=True)):
+                attrs.update(weight=10**30*(i+1),events=[[i,10**30*(i+1)]])
+            original=json.dumps(nx.node_link_data(graph),sort_keys=True)
+            for metric in (ExactCohesion(),CohesionMetric()):
+                self.assertAlmostEqual(metric.measure(graph),2-math.sqrt(2),places=10)
+            self.assertEqual(json.dumps(nx.node_link_data(graph),sort_keys=True),original)
+            graph.add_node('isolated')
+            self.assertEqual(ExactCohesion().measure(graph),0)
+            self.assertEqual(CohesionMetric().measure(graph),0)

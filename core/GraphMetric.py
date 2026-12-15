@@ -122,6 +122,9 @@ class CohesionMetric(Metric):
       small    = a thin bottleneck exists somewhere (fragile!)
       larger   = well-knit, robust to edge failures
 
+    This metric uses unweighted topology (the weak projection for directed
+    input); raw transaction amounts do not affect its value.
+
     This is a classic robustness measure from spectral graph theory and a
     natural single-number proxy for "ecosystem cohesion". It is also
     sensitive to exactly the thing CATALYST cares about: a graph held
@@ -145,4 +148,5 @@ class CohesionMetric(Metric):
         # (networkx would raise an error, so we check first.)
         if graph.number_of_nodes() < 2 or not nx.is_connected(graph):
             return 0.0
-        return float(nx.algebraic_connectivity(graph, seed=self.seed))
+        # Structural cohesion ignores transaction amount units and their scale.
+        return float(nx.algebraic_connectivity(graph, weight=None, seed=self.seed))

@@ -1357,7 +1357,8 @@ const gRender_ = {
         if (!r || !r.valid_for_analysis) s += gText(bx + bw / 2, y(0) - 6, '✕', {anchor: 'middle', size: 14, fill: '#a25353'}) + `<title>${dir}: ${esc(r?.status || 'missing')}</title>`;
         else s += `<rect x="${bx}" y="${Math.min(y(0), y(r.impact))}" width="${bw}" height="${Math.max(1.5, Math.abs(y(r.impact) - y(0)))}" fill="${dir === 'increase' ? G_POS : G_NEG}"><title>${esc(gName.model(m))} ${dir}: ${number(r.impact, true)}</title></rect>`;
       });
-      s += gText(x0 + gw / 2, H - 42, gName.model(m).replace(' · ', ' '), {anchor: 'middle', size: 10.5});
+      const labels={persistence_bridge:['Present','Bridge width'],trend_bridge:['Forecast','Bridge width'],slope_bridge:['Trajectory','Bridge slope'],persistence_density:['Present','Density'],persistence_centralization:['Present','Centralization'],trend_clustering:['Forecast','Clustering']}[m]||gWrap(gName.model(m),15);
+      labels.forEach((label,j)=>{s+=gText(x0+gw/2,H-42+j*14,label,{anchor:'middle',size:10.5});});
     });
     s += `<line x1="90" x2="${W - 30}" y1="${y(0)}" y2="${y(0)}" stroke="#8a9db2"/>` + gLegend([[G_POS, 'increase'], [G_NEG, 'decrease'], ['#a25353', '✕ invalid (no value)']], 100, H - 12);
     return gFrame('History-only edit (Bridge Trend): response by model', s, W, H);

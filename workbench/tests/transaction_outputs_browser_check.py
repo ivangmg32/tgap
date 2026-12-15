@@ -1,7 +1,8 @@
 """Exhaustive transaction-output check against the isolated loopback fixture.
 
-Runs all three cycle concepts in directed/undirected mode, all six models,
-three request sizes, seed repeats and matched comparisons. Saves the actual
+Runs three cycle concepts by default, or all eight primary concepts with
+--all-concepts, in directed/undirected mode against all six models, three
+request sizes, seed repeats and matched comparisons. Saves the actual
 JSON/CSV/HTML/SVG/PNG outputs, checks SVG bounds, and validates bulk export.
 """
 import argparse
@@ -21,6 +22,8 @@ parser.add_argument('--url',default='http://127.0.0.1:8093')
 parser.add_argument('--browser',default='/usr/bin/google-chrome')
 parser.add_argument('--output',type=Path,default=Path('/tmp/tgap-transaction-final'))
 parser.add_argument('--resume',action='store_true',help='Reuse complete case results from this isolated server while rechecking all displays and exports.')
+parser.add_argument('--all-concepts',action='store_true',help='Test every primary concept, each against all eight concepts and six models in both graph modes.')
+parser.add_argument('--primary',nargs='+',help='Limit primary concepts while retaining the complete comparison matrix.')
 parser.add_argument('--pdf',action='store_true',help='Also print standalone HTML reports to PDF for visual review.')
 args=parser.parse_args()
 if urlparse(args.url).hostname not in {'localhost','127.0.0.1'}:raise SystemExit('Use the isolated loopback test fixture.')
@@ -44,26 +47,39 @@ with sync_playwright() as p:
  page.goto(args.url+'/#guided');page.wait_for_function('() => document.querySelector("#cx-pre-continue") || document.querySelector("[data-g-scenario=directed-transaction-cycles]")')
  if page.locator('#cx-pre-continue').is_visible():page.locator('#cx-pre-continue').click()
  page.locator('[data-g-scenario="directed-transaction-cycles"]').click()
+ concepts=page.evaluate('G.cat.concepts.map(c=>c.id)') if args.all_concepts else ['cycle_sequential','cycle_projection','cycle_window']
  for mode in ('directed','undirected'):
-  for concept in ('cycle_sequential','cycle_projection','cycle_window'):
+  for concept in (args.primary or concepts):
    case=mode+'-'+concept;folder=args.output/case;folder.mkdir(exist_ok=True)
    start=time.monotonic();previous=page.evaluate('G.job')
    reuse=None
    if args.resume:
-    reuse=page.evaluate("async({mode,concept})=>{const jobs=await api('/experiments');return jobs.find(j=>j.kind==='guided'&&j.status==='complete'&&j.spec.graph_mode===mode&&j.spec.concept===concept&&j.spec.sweep?.models.length===6&&j.spec.sweep?.deltas.length===3&&j.spec.sweep?.matched);} ",{'mode':mode,'concept':concept})
+    reuse=page.evaluate("async({mode,concept,conceptCount})=>{const jobs=await api('/experiments');return jobs.find(j=>j.kind==='guided'&&j.status==='complete'&&j.spec.graph_mode===mode&&j.spec.concept===concept&&j.spec.sweep?.models.length===6&&j.spec.sweep?.concepts.length===conceptCount&&j.spec.sweep?.deltas.length===3&&j.spec.sweep?.matched);} ",{'mode':mode,'concept':concept,'conceptCount':len(concepts),'concepts':concepts})
    if reuse:
     page.evaluate("async id=>{const j=await api('/guided/experiments/'+id);G.result=j.result;G.job=id;G.config={...G.result.guided.spec};delete G.config.transformations;G.trajMetric=G.result.guided.spec.concept==='cycle_sequential'?'sequential_cycles':'projection_cycles';G.step=5;gRender();}",reuse['id'])
    else:
-    page.evaluate("""({mode,concept}) => {
+    page.evaluate("""({mode,concept,concepts}) => {
     G.config.graph_mode=mode;G.config.concept=concept;G.config.model='trend_clustering';G.config.seed=42;
-    G.config.sweep={models:G.cat.models.map(m=>m.id),concepts:['cycle_projection','cycle_sequential','cycle_window'],deltas:[.1,.25,.5],repeats:2,variation:'transformation',sizes:[],matched:true};
+    G.config.sweep={models:G.cat.models.map(m=>m.id),concepts:concepts,deltas:[.1,.25,.5],repeats:2,variation:'transformation',sizes:[],matched:true};
     gGo(4);
-   }""",{'mode':mode,'concept':concept})
+   }""",{'mode':mode,'concept':concept,'conceptCount':len(concepts),'concepts':concepts})
     page.locator('#g-run').click()
     page.wait_for_function('(old) => !G.running && (G.job!==old || !!G.error)',arg=previous,timeout=300000)
    assert not page.evaluate('G.error'),page.evaluate('G.error')
    result=page.evaluate('G.result');job=page.evaluate('G.job')
    assert not result['guided']['stage_errors'],result['guided']['stage_errors']
+   matrix=result['guided']['matrix']['rows']
+   assert len(matrix)==6*len(concepts)*3*2,(case,len(matrix))
+   assert len({r['model'] for r in matrix})==6
+   assert len({r['concept'] for r in matrix})==len(concepts)
+   assert len({(r['model'],r['concept'],r['requested_delta']) for r in matrix})==len(matrix)
+   for row in matrix:
+    if row['valid_for_analysis']:assert all(row[k] is not None for k in ('prediction','prediction_change','impact'))
+    else:assert row['reason'],row
+   for chart in result['guided']['charts']:
+    if chart['id'] in ('requested_vs_achieved','validity_map','model_separated_impacts','beeswarm','boxplot'):
+     assert chart['status'] in ('ok','partial'),(case,chart['id'],chart['status'])
+   json.dumps(result,allow_nan=False)
    assert result['graph']['directed']==(mode=='directed')
    assert page.evaluate('gResultMatchesConfig()')
    page.evaluate("() => {document.querySelectorAll('#g-report details').forEach(d=>d.open=true);gWireResultsInner();}");page.wait_for_timeout(200)
@@ -106,7 +122,7 @@ with sync_playwright() as p:
      assert len(archive.namelist())>=len(canvases)
      assert all(archive.read(name).startswith(b'\x89PNG') for name in archive.namelist())
    record={'case':case,'compute_seconds':result['guided']['seconds'],'total_seconds':round(time.monotonic()-start,2),
-           'charts':len(canvases),'svg_elements':sum(c['elements'] for c in checks),'geometry_outside':sum(c['outside'] for c in checks),
+           'matrix_rows':len(matrix),'concepts':len(concepts),'models':6,'charts':len(canvases),'svg_elements':sum(c['elements'] for c in checks),'geometry_outside':sum(c['outside'] for c in checks),
            'csv_rows':len(rows),'unavailable':[{k:c.get(k) for k in ('id','status','scope')} for c in result['guided']['charts'] if c['status'] not in ('ok','partial')]}
    summary.append(record);(args.output/'summary.json').write_text(json.dumps({'cases':summary,'js_errors':errors},indent=2))
    print(json.dumps(record),flush=True)

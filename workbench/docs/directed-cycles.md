@@ -208,3 +208,49 @@ all 9,796 events were retained; exact aggregate incoming and outgoing integer
 amounts matched the raw source. Model/concept matrices and primary rows were
 identical before and after the caching optimization. These checks cover this
 fixture and tested settings, not every possible custom transformation or input.
+
+## Large-amount cohesion regression
+
+Cohesion is the algebraic connectivity of the **unweighted weak topology**.
+Both the core metric and the guided exact solver explicitly ignore edge amount
+weights. Raw transaction amounts are not conductances. Previously the default
+NetworkX weight selection accidentally fed large integer transaction amounts
+into the Laplacian. When another concept connected a snapshot, SciPy rejected
+an object-typed sparse matrix, failing the entire model/concept comparison
+stage and blocking its dependent charts. The corrected definition is independent
+of the amount unit; original exact amounts and events remain intact.
+
+Regression coverage includes a connected four-node path with unequal amounts
+above 64-bit integer range, its known analytical connectivity, both graph modes,
+core/guided agreement, disconnected input and preservation of original attributes.
+The browser audit supports all eight primary concepts against all six models,
+three request sizes, both intervention directions, seed repeats and matched
+comparisons in both graph modes:
+
+```sh
+.venv/bin/python workbench/tests/transaction_outputs_browser_check.py --all-concepts
+PYTHONPATH=workbench .venv/bin/python workbench/tests/transaction_models_check.py --output /tmp/tgap-model-audit
+PYTHONPATH=workbench .venv/bin/python workbench/tests/transaction_models_browser_check.py --results /tmp/tgap-model-audit
+```
+
+Saved failed experiments retain their original recorded errors. After updating
+the application, rerun their configurations to obtain newly computed reports.
+
+Final regression outcome: all 96 concept/model/mode combinations completed their
+main and local numerical analyses. All eight Laboratory tabs rendered for every
+combination (768 tab views) without JavaScript exceptions, invalid SVG numbers
+or mobile overflow. Sixteen complete User Study runs (each of the eight primary
+concepts in both modes) each produced all 288 model/concept/request/direction
+rows, with no stage errors. All 510 chart canvases passed SVG bounds checks
+and SVG/PNG export checks; CSV/JSON/HTML exports and fully expanded 390px mobile
+reports passed. Both previously blocked comparison charts were available.
+
+In each mode, 234 matrix rows passed the validity gate and 54 were explicitly
+excluded for edge-count infeasibility, saturation or wrong direction. No-ops
+remain labelled separately. These are intervention limitations, not calculation
+failures. The trained-model/oracle/fixed-cohort prerequisites still apply.
+
+The full web-plus-metric suite passed 162 tests and 27 subtests; 55 targeted core
+tests passed. Six cycle primary explanations were numerically unchanged by the
+cohesion fix. Representative directed/undirected print reports were generated
+and checked, including the formerly blocked validity grid.

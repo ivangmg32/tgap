@@ -239,8 +239,9 @@ class ExactCohesion:
     eigen-decomposition. core.CohesionMetric uses networkx's iterative
     solver, which does not terminate on some graphs with repeated Laplacian
     eigenvalues (e.g. a snapshot that became complete). The definition is
-    unchanged: 0 for disconnected graphs, else the second-smallest Laplacian
-    eigenvalue. Graphs here have at most a few hundred nodes."""
+    structural: 0 for disconnected graphs, else the second-smallest Laplacian
+    eigenvalue of the unweighted topology. Transaction amounts are not
+    conductances. Graphs here have at most a few hundred nodes."""
 
     def measure(self, graph):
         import networkx as nx
@@ -248,7 +249,7 @@ class ExactCohesion:
         if graph.is_directed(): graph=graph.to_undirected()
         if graph.number_of_nodes() < 2 or not nx.is_connected(graph):
             return 0.0
-        laplacian = nx.laplacian_matrix(graph, nodelist=sorted(graph.nodes())).toarray().astype(float)
+        laplacian = nx.laplacian_matrix(graph, nodelist=sorted(graph.nodes()), weight=None).toarray().astype(float)
         return float(np.linalg.eigvalsh(laplacian)[1])
 
 
