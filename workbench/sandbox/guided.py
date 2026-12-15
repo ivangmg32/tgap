@@ -209,8 +209,10 @@ class CachedTransformation:
     """Model-independent counterfactual cache around a real transformation.
     Forwards every attribute; transform() is computed once per delta."""
 
-    def __init__(self, inner, cache):
+    def __init__(self, inner, cache, baseline=None):
         self._inner, self._cache = inner, cache
+        self._measurements={}
+        if baseline is not None:self._measurements[id(baseline)]=(baseline,None,False)
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
@@ -219,7 +221,17 @@ class CachedTransformation:
         key = (id(snapshots), self._inner.name, round(delta, 12))
         if key not in self._cache:
             self._cache[key] = self._inner.transform(snapshots, delta)
-        return self._cache[key]
+        changed=self._cache[key]
+        self._measurements.setdefault(id(changed),(changed,None,False))
+        return changed
+
+    def propertyValue(self,x):
+        cached=self._measurements.get(id(x))
+        if cached is None or cached[0] is not x:return self._inner.propertyValue(x)
+        if not cached[2]:
+            cached=(x,self._inner.propertyValue(x),True)
+            self._measurements[id(x)]=cached
+        return cached[1]
 
 
 class ExactCohesion:
@@ -329,7 +341,7 @@ def execute_guided(spec, root, data_root, progress=None):
     matrix_ids = list(dict.fromkeys(list(sweep['concepts']) + concept_ids))
     _, inner = build(dict(main_spec, transformations=matrix_ids), core, comm)
     cache = {}
-    transforms = [CachedTransformation(t, cache) for t in inner]
+    transforms = [CachedTransformation(t, cache,graphs) for t in inner]
     deltas = sorted(set(round(d, 6) for d in sweep['deltas']) | {round(spec['delta'], 6)})
     model_keys = list(dict.fromkeys([spec['model']] + list(sweep['models'])))
     models = {k: build(dict(main_spec, model=k, transformations=[], custom_code=''), core, comm)[0] for k in model_keys}
@@ -354,7 +366,9 @@ def execute_guided(spec, root, data_root, progress=None):
     def gate(trans, delta):
         key = (trans.name, delta)
         if key not in gates:
-            gates[key] = validity_gate(core, graphs, trans._inner if isinstance(trans, CachedTransformation) else trans, delta, comm)
+            inner_trans=trans._inner if isinstance(trans,CachedTransformation) else trans
+            changed=trans.transform(graphs,delta) if isinstance(inner_trans,core.CycleTransformation) else None
+            gates[key] = validity_gate(core,graphs,inner_trans,delta,comm,changed)
         return gates[key]
 
     def run_matrix():
@@ -493,6 +507,7 @@ def execute_guided(spec, root, data_root, progress=None):
     sizes = stage('sizes', 'Repeating across graph sizes (RQ7)', run_sizes) if sweep.get('sizes') and family == 'synthetic' else None
 
     def run_structure():
+        from sandbox.graph_views import community_flow_comparison
         import networkx as nx
         out = {}
         for direction, delta in (('increase', spec['delta']), ('decrease', -spec['delta'])):
@@ -505,7 +520,8 @@ def execute_guided(spec, root, data_root, progress=None):
                 diff = core.graphDifference(a, b)
                 per_snapshot.append(dict(snapshot=i, label=labels[i], added=len(diff['added']), removed=len(diff['removed']),
                                          edges_before=a.number_of_edges(), edges_after=b.number_of_edges()))
-            out[direction] = dict(bridge_matrix=[dict(pair=list(k), before=v, after=after[k]) for k, v in before.items()],
+            out[direction] = dict(community_counts=community_flow_comparison(graphs[-1],changed[-1],comm),
+                                  directed=graphs[-1].is_directed(),bridge_matrix=[dict(pair=list(k), before=v, after=after[k]) for k, v in before.items()],
                                   internal_before=internal(graphs[-1]), internal_after=internal(changed[-1]),
                                   per_snapshot=per_snapshot)
         # Snapshot-by-snapshot network view of the primary direction.
@@ -551,10 +567,13 @@ def provenance(spec, root, data_root, main):
     root = Path(root)
     fixture = Path(data_root)/'datasets'/f"{spec['dataset']}.json"
     sources = {}
-    for name in ('engine.py', 'analyses.py', 'guided.py', 'chart_registry.py', 'interpret.py', 'restricted.py'):
+    for name in ('engine.py','analyses.py','guided.py','chart_registry.py','interpret.py','restricted.py','cycle_analysis.py','graph_views.py','export_measurements.py','easy.py'):
         path = Path(__file__).with_name(name)
         if path.exists():
             sources[name] = hashlib.sha256(path.read_bytes()).hexdigest()
+    for name in ('guided.js','cycles.js','figures.js','live-figures.js','network-explorer.js','relationships.js','style.css'):
+        path=Path(__file__).resolve().parents[1]/'static'/name
+        if path.exists():sources['static/'+name]=hashlib.sha256(path.read_bytes()).hexdigest()
     core_hash = hashlib.sha256()
     for path in sorted((root/'core').rglob('*.py')):
         core_hash.update(path.read_bytes())

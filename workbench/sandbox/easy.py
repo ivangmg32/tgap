@@ -91,9 +91,9 @@ GUIDE = dict(
                     colors=[UP, DOWN, SAME], shows='Each dot checks whether busier parts of the network matter more to the model.'),
     impact_distribution=dict(x='The impact on a squeezed (log) scale, so tiny and huge values both fit. Right means up, left means down.', y='One row per concept.',
                              colors=[UP, DOWN, SAME], shows='This shows all reactions for each concept, small and large, on one line.'),
-    bridge_matrix=dict(x='Communities (groups of nodes).', y='The same communities. Each square is the number of connections between two groups, before → after.',
-                       colors=[['#cfe0f1', 'Light blue square: more connections after the change'], ['#f6dccb', 'Light orange square: fewer connections after the change'],
-                               ['#edf3fb', 'Pale square: no change']],
+    bridge_matrix=dict(x='Receiver community in directed mode; community in undirected mode.', y='Sender community in directed mode; community in undirected mode. Hover cells for exact before → after counts.',
+                       colors=[['#329a81', 'Green: connections gained'], ['#d18a52', 'Orange: connections lost'],
+                               ['#9bb8d1', 'Blue: existing connections unchanged'], ['#f1f5f9', 'Gray: zero before and after']],
                        shows='This table shows how the connections between groups changed.'),
     requested_vs_achieved=dict(x='The change you asked for (+ means more, − means less).', y='The change that really happened, measured after the change.',
                                colors=[INC, DEC, OUT], shows='Each dot compares the change you asked for with the change that really happened.'),
@@ -321,8 +321,9 @@ def _bridge_matrix(d, ctx):
     info = d['directions'].get(direction) or next(iter(d['directions'].values()), None)
     if not info:
         return 'There is nothing to show.'
-    moved = sum(1 for x in info['bridge_matrix'] if x['before'] != x['after'])
-    total = len(info['bridge_matrix'])
+    entries=info.get('community_counts') if d.get('directed') else None
+    moved=sum(x['before']!=x['after'] for x in entries) if entries is not None else sum(1 for x in info['bridge_matrix'] if x['before']!=x['after'])
+    total=len(d['labels'])**2 if entries is not None else len(info['bridge_matrix'])
     return f"Connections changed between {moved} of {total} pair{'s' if total != 1 else ''} of groups."
 
 

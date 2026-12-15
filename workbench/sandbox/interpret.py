@@ -159,6 +159,7 @@ def _validity(d, ctx, p):
     share = c['valid']/c['total'] if c['total'] else 0
     failing = sorted({g['concept'] for g in d['grid'] if g['status'] != 'ok'})
     causes = ', '.join(f"{k.replace('_', ' ')} {c[k]}" for k in ('edge_count_infeasible', 'saturated', 'wrong_direction', 'no_property_change') if c[k])
+    if c.get('cycle_search_truncated'):causes+=(', ' if causes else '')+f"cycle search truncated {c['cycle_search_truncated']}"
     obs = f"{c['valid']} of {c['total']} model x concept x size x direction rows are valid ({fmt(share*100)}%); {c['invalid']} are excluded" + (f" ({causes})." if causes else '.')
     if c['noop_valid']:
         obs += f" {c['noop_valid']} valid rows are no-ops."
@@ -412,7 +413,7 @@ def _bridge_matrix(d, ctx, p):
     labels = d['labels']
     obs = []
     for direction, info in d['directions'].items():
-        moved = [f"{labels[x['pair'][0]]}-{labels[x['pair'][1]]} {x['before']}->{x['after']}" for x in info['bridge_matrix'] if x['before'] != x['after']]
+        moved = ([f"{labels[x['source']]}->{labels[x['target']]} {x['before']}->{x['after']}" for x in info['community_counts'] if x['source']!=x['target'] and x['before']!=x['after']] if d.get('directed') and 'community_counts' in info else [f"{labels[x['pair'][0]]}-{labels[x['pair'][1]]} {x['before']}->{x['after']}" for x in info['bridge_matrix'] if x['before'] != x['after']])
         internal = [f"{labels[i]} {a}->{b}" for i, (a, b) in enumerate(zip(info['internal_before'], info['internal_after'])) if a != b]
         obs.append(f"{direction.title()}: bridges " + (', '.join(moved) if moved else 'unchanged') + '; internal ' + (', '.join(internal) if internal else 'unchanged') + '.')
     return part(WHAT['bridge_matrix'], conditions(ctx, f'{len(labels)} communities; target snapshot.'), ' '.join(obs),

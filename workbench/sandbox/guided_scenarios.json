@@ -4,7 +4,7 @@
     {
       "id": "directed-transaction-cycles",
       "title": "Directed transaction cycles: Ethereum / Bytom",
-      "description": "Study the supplied 100-account transaction network with projection, strict-time and sliding-window cycles. Choose graph direction and cycle settings, then inspect the cycle figures here in User Study.",
+      "description": "Study the supplied 100-account transaction network with three cycle concepts, all six models, three request sizes, seed repeats and matched comparisons. Graph direction and cycle settings are editable; all results stay in User Study.",
       "locked": [],
       "spec": {
         "dataset": "ethereum_bytom",
@@ -21,20 +21,26 @@
         "amount_strategy": "global_mean",
         "sweep": {
           "deltas": [
-            0.25
+            0.1,
+            0.25,
+            0.5
           ],
           "models": [
-            "trend_clustering",
-            "trend_bridge"
+            "persistence_bridge",
+            "trend_bridge",
+            "slope_bridge",
+            "persistence_density",
+            "persistence_centralization",
+            "trend_clustering"
           ],
           "concepts": [
             "cycle_projection",
             "cycle_sequential",
             "cycle_window"
           ],
-          "repeats": 0,
+          "repeats": 2,
           "variation": "transformation",
-          "matched": false,
+          "matched": true,
           "sizes": []
         }
       }

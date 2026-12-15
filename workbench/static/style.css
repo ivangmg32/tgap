@@ -758,3 +758,13 @@ nav a.nav-sub .nav-icon{font-size:.8em}
 .figure-downloads{flex-wrap:wrap;align-items:center}
 .figure-downloads label{display:flex;align-items:center;gap:6px;margin:0;font-size:12px}
 .figure-downloads select{width:auto;max-width:180px;padding:4px;font-size:12px}
+
+.g-matrix-register{max-height:340px;overflow:auto}
+.g-matrix-register thead th{position:sticky;top:0;background:#f4f7fb}
+#g-cycle-results .figure-grid{grid-template-columns:1fr}
+@media print{.g-matrix-register{max-height:none;overflow:visible}.g-matrix-register thead th{position:static}}
+
+.g-table-scroll{width:100%;max-width:100%;overflow-x:auto}
+.g-chart-tags .tag{max-width:100%;white-space:normal;overflow-wrap:anywhere}
+@media print{.g-table-scroll{overflow:visible}#g-report table{width:100%;table-layout:fixed}#g-report td,#g-report th{overflow-wrap:anywhere}}
+#g-report :not(pre)>code{white-space:normal;overflow-wrap:anywhere;word-break:break-word}

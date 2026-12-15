@@ -1,0 +1,59 @@
+"""Flat, explicit CSV records for every measured live-chart input."""
+
+
+def cycle_export_rows(analysis):
+    if not analysis:return []
+    rows=[dict(record='metadata',stage='cycle_definition',method_version=analysis.get('method_version'),
+               directed=analysis.get('directed'),financial_events_available=analysis.get('financial_events_available'),
+               normalization='cycles / (nodes + unique edges)',amount_unit='raw supplied amount; decimal scaling unverified')]
+    for concept,report in analysis.get('reports',{}).items():
+        rows.append(dict(record='measurement',stage='cycle_summary',concept=concept,value=report['value'],
+                         truncated=report['truncated'],window_basis=report.get('window_basis'),
+                         max_length=report['max_length'],max_span=report['max_span'],
+                         window_seconds=report.get('window_seconds'),stride_seconds=report.get('stride_seconds'),
+                         observed_start=(report.get('observation_range') or (None,None))[0],observed_end=(report.get('observation_range') or (None,None))[1]))
+        for index,panel in enumerate(report['panels']):
+            interval=panel.get('time_range') or (None,None)
+            coverage=None
+            observed=report.get('observation_range')
+            if observed and interval[0] is not None and interval[1]>interval[0]:coverage=max(0,min(interval[1],observed[1])-max(interval[0],observed[0]))/(interval[1]-interval[0])
+            rows.append(dict(record='measurement',stage='cycle_panel',observed_fraction=coverage,concept=concept,panel_index=index,
+                time_start=interval[0],time_end=interval[1],count=panel['count'],normalized=panel['normalized'],truncated=panel['truncated']))
+            for length,count in panel['lengths'].items():
+                rows.append(dict(record='measurement',stage='cycle_length',concept=concept,panel_index=index,length=int(length),count=count))
+            for witness in panel['witnesses']:
+                rows.append(dict(record='measurement',stage='cycle_witness',concept=concept,panel_index=index,
+                    nodes=' -> '.join(map(str,witness['nodes']+[witness['nodes'][0]])),
+                    timestamps=' < '.join(map(str,witness['timestamps'])),duration=witness['duration']))
+    for stage,key in [('cycle_timeline','timeline'),('account_flows','accounts')]:
+        rows.extend(dict(record='measurement',stage=stage,**item) for item in analysis.get(key,[]))
+    for effect in analysis.get('effects',[]):
+        for metric,values in effect['cycle_metrics'].items():
+            common=dict(record='measurement',stage='cycle_intervention',concept=effect['concept'],direction=effect['direction'],
+                valid_for_analysis=effect['valid'],target_metric=metric,edited_edges=effect['edited_edges'],
+                edge_edit_ratio=effect['edge_edit_ratio'],density_change=effect['density_change'],prediction_change=effect['prediction_change'])
+            rows.append(dict(common,**{k:v for k,v in values.items() if k!='after_panels'}))
+            for index,panel in enumerate(values.get('after_panels',[])):
+                interval=panel.get('time_range') or (None,None)
+                rows.append(dict(common,stage='cycle_counterfactual_panel',panel_index=index,time_start=interval[0],time_end=interval[1],
+                                 count=panel['count'],normalized=panel['normalized'],truncated=panel['truncated']))
+    return rows
+
+
+def additional_measurements(result):
+    rows=cycle_export_rows(result.get('cycle_analysis'))
+    analyses=result.get('analyses') or {}
+    for stage,key in [('node_occlusion','nodes'),('edge_occlusion','edges')]:
+        rows.extend(dict(record='measurement',stage=stage,**r) for r in (analyses.get(key) or {}).get('rows',[]))
+    rows.extend(dict(record='measurement',stage='edge_time_occlusion',**r) for r in analyses.get('edge_time',[]))
+    rows.extend(dict(record='measurement',stage='original_trajectory',**r) for r in result.get('trajectory',[]))
+    for comparison in result.get('comparisons',[]):
+        rows.extend(dict(record='measurement',stage='transformed_trajectory',concept=comparison['concept'],direction=comparison['direction'],
+                         valid_for_analysis=comparison['valid_for_analysis'],**r) for r in comparison.get('trajectory',[]))
+    guided=result.get('guided') or {}
+    rows.extend(dict(record='measurement',stage='matched_pair',**r) for r in (guided.get('matched') or {}).get('pairs',[]))
+    structure=guided.get('structure') or {}
+    for direction,info in structure.get('directions',{}).items():
+        rows.extend(dict(record='measurement',stage='community_flows',direction=direction,directed=info.get('directed',False),**r)
+                    for r in info.get('community_counts',[]))
+    return rows

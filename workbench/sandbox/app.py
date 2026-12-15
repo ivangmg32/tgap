@@ -998,6 +998,8 @@ def guided_download(job_id: str,kind: str,request: Request):
                 rows.append(flatten('',dict(record='measurement',stage='temporal_local',model=panel['model'],**item),{}))
         for chart in g['charts']:
             rows.append(dict(record='chart',stage=chart['id'],status=chart['status'],paper=chart['paper'],**{f'explanation.{k}':v for k,v in chart['explanation'].items()}))
+        from sandbox.export_measurements import additional_measurements
+        rows.extend(additional_measurements(result))
         rows.append(dict(record='conclusion',stage='overall',conclusion=g['conclusion']))
         keys = list(dict.fromkeys(k for r in rows for k in r))
         response = csv_response([{k:r.get(k) for k in keys} for r in rows],f'tgap-guided-{job_id[:8]}.csv')

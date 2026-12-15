@@ -310,6 +310,7 @@ def _validity(ctx):
                   no_property_change=sum(r['status'] == 'no_property_change' for r in rows),
                   noop_valid=sum(r['noop'] and r['valid_for_analysis'] for r in rows))
     counts['invalid'] = counts['total']-counts['valid']
+    counts['cycle_search_truncated']=sum(r['status']=='cycle_search_truncated' for r in rows)
     data = dict(grid=grid, counts=counts, models=len(ctx['matrix']['models']), concepts=ctx['matrix']['concepts'], deltas=ctx['matrix']['deltas'])
     return chart('validity_map', 'ok', data, scope='Validity depends only on the graph and the transformation, so the grid is the same for every model; counts cover all model rows like Table 5.', ctx=ctx)
 
@@ -457,7 +458,7 @@ def _bridge_matrix(ctx):
     structure = ctx.get('structure')
     if not structure:
         return chart('bridge_matrix', 'unavailable', scope='The graph comparison failed.', ctx=ctx)
-    data = dict(labels=structure['view']['community_labels'], directions=structure['directions'])
+    data = dict(labels=structure['view']['community_labels'], directions=structure['directions'],directed=structure['view'].get('directed',False))
     return chart('bridge_matrix', 'ok', data, scope=f"{len(data['labels'])} communities in your dataset (the paper's demo uses four).", ctx=ctx)
 
 
@@ -544,7 +545,7 @@ CHART_META = dict(
     edge_time=dict(question='Shows which connections matter at which moment in time.', title='Which connections matter at which time?', metric='prediction_change'),
     dependence=dict(question='Shows whether busier parts of the network matter more to the model.', title='Do busier parts of the network matter more?', metric='prediction_change'),
     impact_distribution=dict(question='Shows small and large reactions on one common scale.', title='Small and large reactions on one scale', metric='normalized_impact', provenance='requested sweep'),
-    bridge_matrix=dict(question='Shows how connections between groups of students changed.', title='How did connections between communities change?', metric=None),
+    bridge_matrix=dict(question='Shows how connections between groups of accounts or actors changed.', title='How did connections between communities change?', metric=None),
     requested_vs_achieved=dict(question='Shows whether TGAP changed the network by the amount that was asked for.', title='Did the graph change as much as you asked?', metric='achieved_change', provenance='requested sweep'),
     validity_map=dict(question='Shows which requested changes could be carried out correctly.', title='Which requested changes could be carried out?', metric='validity', provenance='requested sweep'),
     delta_sensitivity=dict(question='Shows whether asking for a bigger change gives a bigger reaction.', title='Does a larger requested change produce a larger reaction?', metric='normalized_impact', provenance='requested sweep'),

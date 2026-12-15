@@ -319,10 +319,20 @@ def execute(spec, root, data_root):
                          prediction_change=record['transformed']-record['baseline'] if valid else None,
                          impact=record['impact'] if valid else None,noop=record['noop'],status=status,
                          valid_for_analysis=valid,reason=reason,normalizer=record['normalizer']))
+    include_cycles=meta.get('directed') or spec['dataset']=='ethereum_bytom' or any(k.startswith('cycle_') for k in spec['transformations'])
+    snapshot_cycle_metrics=(core.ProjectionCycleTransformation(max_length=spec.get('cycle_max_length',4)),
+        core.SequentialCycleTransformation(max_length=spec.get('cycle_max_length',4),max_span=spec.get('cycle_max_span',86400)))
     def history(sequence):
-        return [dict(index=i,label=labels[i],edges=g.number_of_edges(),
-                       bridge=core.BridgeWidthMetric(comm).measure(g),density=core.DensityMetric().measure(g),
-                       centralization=core.DegreeCentralizationMetric().measure(g)) for i,g in enumerate(sequence)]
+        out=[]
+        for i,g in enumerate(sequence):
+            row=dict(index=i,label=labels[i],edges=g.number_of_edges(),bridge=core.BridgeWidthMetric(comm).measure(g),
+                     density=core.DensityMetric().measure(g),centralization=core.DegreeCentralizationMetric().measure(g))
+            if include_cycles:
+                for name,metric in zip(('projection_cycles','sequential_cycles'),snapshot_cycle_metrics):
+                    report=metric.report(g)
+                    row[name]=report['value'];row[name+'_truncated']=report['truncated']
+            out.append(row)
+        return out
     trajectory = history(graphs)
     comparisons = []
     for row in rows:

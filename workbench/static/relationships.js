@@ -10,7 +10,9 @@ function relationData(comparison){
   return {n,before,after,sizes};
 }
 function communityFigure(data){
+  if(state.result.graph.directed&&data.n>12)return communityActivityFigure(data);
   if(state.result.graph.directed)return relationshipMatrix(data);
+  if(data.n>12)return communityActivityFigure(data);
   const {n,before,after,sizes}=data;let content='';
   function panel(matrix,offset,title){
     const points=Array.from({length:n},(_,i)=>({x:offset+180+Math.cos(2*Math.PI*i/n-Math.PI/2)*105,y:170+Math.sin(2*Math.PI*i/n-Math.PI/2)*105}));
@@ -22,10 +24,28 @@ function communityFigure(data){
   panel(before,0,'Original communities');panel(after,360,'Transformed communities');
   return svgFrame('Community relationships in the last snapshot',content,720,355);
 }
+function communityActivityFigure(data){
+ const incident=(matrix,i)=>matrix[i].reduce((a,b)=>a+b,0)+(state.result.graph.directed?matrix.reduce((sum,row)=>sum+row[i],0)-matrix[i][i]:0);
+ const rows=Array.from({length:data.n},(_,i)=>({id:i,before:incident(data.before,i),after:incident(data.after,i)})).sort((a,b)=>b.before+b.after-a.before-a.after).slice(0,12);
+ const max=Math.max(...rows.flatMap(r=>[r.before,r.after]),1),height=60+rows.length*32;let content='';
+ rows.forEach((r,i)=>{const y=20+i*32;content+=`<text x="12" y="${y+15}" font-size="13">C${r.id+1}</text><rect x="95" y="${y}" width="${r.before/max*450}" height="9" fill="#345f92"/><rect x="95" y="${y+11}" width="${r.after/max*450}" height="9" fill="#31958b"/><text x="560" y="${y+15}" font-size="12">${r.before} → ${r.after}</text>`;});
+ return svgFrame(`Most active communities (12 of ${data.n})`,content,720,height);
+}
 function relationshipMatrix(data){
-  const {n,before,after}=data,size=78,width=130+n*size;let content='';
-  for(let i=0;i<n;i++){content+=`<text x="${110+i*size+size/2}" y="30" text-anchor="middle" font-size="17" fill="#29445f">C${i+1}</text><text x="82" y="${55+i*size+size/2}" text-anchor="end" font-size="17" fill="#29445f">C${i+1}</text>`;for(let j=0;j<n;j++){const change=after[i][j]-before[i][j];content+=`<rect x="${110+j*size}" y="${45+i*size}" width="${size-3}" height="${size-3}" fill="${change>0?'#d5ece5':change<0?'#f7e1cd':'#eef3f8'}" rx="5"/><text x="${110+j*size+size/2}" y="${45+i*size+size/2+5}" text-anchor="middle" font-size="17" fill="#29445f">${before[i][j]} → ${after[i][j]}</text>`;}}
-  return svgFrame('Connection counts (row source → column target)',content,width,65+n*size);
+ const {n,before,after}=data,large=n>12,cell=large?Math.max(6,Math.min(14,480/n)):45,size=n*cell,width=Math.max(720,size+160),height=size+105;
+ let content=`<rect x="90" y="45" width="${size}" height="${size}" fill="#f1f5f9" stroke="#b8c8d8"/>`;
+ const step=large?Math.ceil(n/12):1;
+ for(let i=0;i<n;i++){
+  if(i%step===0||i===n-1)content+=`<text x="${90+(i+.5)*cell}" y="34" text-anchor="middle" font-size="11">C${i+1}</text><text x="80" y="${45+(i+.5)*cell+4}" text-anchor="end" font-size="11">C${i+1}</text>`;
+  for(let j=0;j<n;j++){
+   if(!before[i][j]&&!after[i][j])continue;
+   const change=after[i][j]-before[i][j],x=90+j*cell,y=45+i*cell;
+   content+=`<rect x="${x+.4}" y="${y+.4}" width="${cell-.8}" height="${cell-.8}" fill="${change>0?'#329a81':change<0?'#d18a52':'#9bb8d1'}"><title>C${i+1} ${state.result.graph.directed?'→':'↔'} C${j+1}: ${before[i][j]} → ${after[i][j]}</title></rect>`;
+   if(!large)content+=`<text x="${x+cell/2}" y="${y+cell/2+4}" text-anchor="middle" font-size="11">${before[i][j]}→${after[i][j]}</text>`;
+  }
+ }
+ content+=`<text x="90" y="${size+73}" font-size="12">Rows: ${state.result.graph.directed?'sender':'community'} · columns: ${state.result.graph.directed?'receiver':'community'} · hover cells for exact counts</text>`;
+ return svgFrame('Community connections: original → transformed',content,width,height);
 }
 function degreeFigure(comparison){
   const nodes=state.result.graph.nodes,degree=new Map(nodes.map(node=>[String(node.id),0]));comparison.edges.forEach(([a,b])=>{degree.set(String(a),(degree.get(String(a))||0)+1);degree.set(String(b),(degree.get(String(b))||0)+1);});
@@ -41,6 +61,6 @@ function renderRelationships(index=0){
   const degrees=new Map(nodes.map(n=>[String(n.id),0]));comparison.edges.forEach(([a,b])=>{degrees.set(String(a),(degrees.get(String(a))||0)+1);degrees.set(String(b),(degrees.get(String(b))||0)+1);});
   const changed=nodes.filter(n=>n.degree!==degrees.get(String(n.id))).length;
   const scope=comparison.valid_for_analysis?'These figures show the actual graph relationships in this test, not individual node or edge importance.':'This change failed its validity checks. These relationships are diagnostic and cannot support a valid model explanation.';
-  $('result-body').innerHTML='<div class="visual-intro"><h3>How are the graph’s parts connected?</h3><p>Explore community ties and node connections for the selected change. These are structural relationships in the last snapshot.</p></div>'+comparisonTools('relationship-change',index)+figureCard('community-relationships',`${comparison.concept} · ${comparison.direction}`,'Community circles summarize the full graph.',communityFigure(data),'Line labels count cross-community ties; thicker lines represent more ties within each panel. C1, C2, … match the community colors in Network.','Each circle is a group of nodes. A line means the groups have connections between them. Read the numbers to compare before and after; a thicker line is not an importance score.')+figureCard('community-matrix','Connections between each pair of groups','Each cell reads original count → transformed count.',relationshipMatrix(data),'Diagonal cells count internal ties once. Directed mode: row is sender and column is receiver. Undirected mode: off-diagonal cells mirror ties.','Green cells gained connections; orange cells lost connections. Gray cells stayed the same. The numbers describe graph structure, not model prediction values.')+figureCard('node-degree-relationships','Who gained or lost connections?','All nodes are included; hover over a point to inspect it.',degreeFigure(comparison),'Several nodes can occupy the same point. The dashed diagonal marks an unchanged number of connections.',`${changed} of ${nodes.length} nodes changed their number of connections. Points above the dashed line gained connections; points below it lost connections. Points on the line kept the same count, even if their neighbors changed.`)+`<p class="result-note">${esc(scope)} Open the explanation above for how the model responded, or History to inspect earlier snapshots.</p>`;
+  $('result-body').innerHTML='<div class="visual-intro"><h3>How are the graph’s parts connected?</h3><p>Explore community ties and node connections for the selected change. These are structural relationships in the last snapshot.</p></div>'+comparisonTools('relationship-change',index)+figureCard('community-relationships',`${comparison.concept} · ${comparison.direction}`,data.n>12?'Top 12 communities by incident edges; the matrix below includes every community.':'Community circles summarize the full graph.',communityFigure(data),data.n>12?'Blue bars are original incident edges; teal bars are transformed. Internal edges count once.':'Line labels count cross-community ties; thicker lines represent more ties within each panel. C1, C2, … match the community colors in Network.',data.n>12?'Each row is one community; the two bars compare its connections before and after. This is a structural measure, not model importance.':'Each circle is a group of nodes. A line means the groups have connections between them. Read the numbers to compare before and after; a thicker line is not an importance score.')+figureCard('community-matrix','Connections between each pair of groups','Each cell reads original count → transformed count.',relationshipMatrix(data),'Diagonal cells count internal ties once. Directed mode: row is sender and column is receiver. Undirected mode: off-diagonal cells mirror ties.','Green cells gained connections; orange cells lost connections. Gray cells stayed the same. The numbers describe graph structure, not model prediction values.')+figureCard('node-degree-relationships','Who gained or lost connections?','All nodes are included; hover over a point to inspect it.',degreeFigure(comparison),'Several nodes can occupy the same point. The dashed diagonal marks an unchanged number of connections.',`${changed} of ${nodes.length} nodes changed their number of connections. Points above the dashed line gained connections; points below it lost connections. Points on the line kept the same count, even if their neighbors changed.`)+`<p class="result-note">${esc(scope)} Open the explanation above for how the model responded, or History to inspect earlier snapshots.</p>`;
   $('relationship-change').onchange=e=>renderRelationships(Number(e.target.value));wireFigureDownloads();
 }

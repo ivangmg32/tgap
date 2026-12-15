@@ -37,7 +37,8 @@ def cycle_analysis(core, graphs, comm, transforms, captured, rows, spec):
         for t in concepts:
             after_report=t.report(changed)
             cycle_metrics[t.name]=dict(before=reports[t.name]['value'],after=after_report['value'],
-                before_truncated=reports[t.name]['truncated'],after_truncated=after_report['truncated'])
+                before_truncated=reports[t.name]['truncated'],after_truncated=after_report['truncated'],
+                after_panels=[{k:p[k] for k in ('time_range','count','normalized','truncated')} for p in after_report['panels']])
         effects.append(dict(concept=row['concept'],direction=row['direction'],valid=row['valid_for_analysis'],
             edited_edges=edited,edge_edit_ratio=edited/max(1,total),
             prediction_change=row['prediction_change'],

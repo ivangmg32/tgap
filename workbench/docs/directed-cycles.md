@@ -161,3 +161,50 @@ mobile layout and separation from Laboratory state. It does not write real
 participant records or submit an external survey. The `test_*.py` collection
 pattern excludes browser-server setup scripts, which seed artificial records
 when imported and are not test cases.
+
+## Final transaction-output audit
+
+The transaction scenario now defaults to all six built-in models, three cycle
+concepts, request sizes 0.10/0.25/0.50, two transformation-seed repeats, and
+matched comparisons. Both intervention directions are measured. Original and
+counterfactual sliding-window curves share the original observation interval.
+Windows intersecting the observation boundary are marked as partially observed;
+a decline there alone does not establish a behavioral change.
+
+Community matrices retain source/target order for directed graphs. Sparse
+counts, adaptive ticks and a scrollable exact-value register keep the 82-group
+transaction fixture readable. SVG panels export separately in the standalone
+HTML/print report. The PDF action opens an A3 landscape print-ready report,
+including charts that were collapsed on screen. Financial bars offer linear
+and logarithmic scales; exact raw integer amounts remain in tables and CSV.
+
+CSV exports include window counts, cycle lengths and witnesses, intervention
+side effects and counterfactual windows, account flows, transaction timelines,
+occlusion measurements, original/transformed trajectories, matched pairs and
+community flows. Original immutable graph measurements and already computed
+interventions are reused within a run; unknown mutable graph inputs are always
+remeasured.
+
+The exhaustive loopback audit runs directed/undirected interpretations crossed
+with the three primary cycle concepts, checks every rendered chart's geometry,
+exports SVG/PNG/CSV/JSON/HTML and optionally PDF, exercises all scale selectors
+and verifies a fully expanded report at 390px mobile width:
+
+```sh
+.venv/bin/python workbench/tests/transaction_outputs_browser_check.py --pdf
+```
+
+Unavailable panels retain their explicit prerequisites (for example a trained
+model, a known concept oracle, or a graph-size sweep); they are not replaced
+with fabricated measurements. Financial flows and structural cycles do not
+supply fraud labels or establish manipulation.
+
+Audit outcome: 152 web tests and 27 subtests passed; the portable CLI installer
+suite passed all 13 tests. Six full experiment configurations produced 189 chart
+canvases in total, with zero invalid coordinates, out-of-bounds SVG elements or
+JavaScript exceptions in the exhaustive browser audit. Expanded reports fit a
+390px viewport. The source copy was byte-identical to the supplied dataset and
+all 9,796 events were retained; exact aggregate incoming and outgoing integer
+amounts matched the raw source. Model/concept matrices and primary rows were
+identical before and after the caching optimization. These checks cover this
+fixture and tested settings, not every possible custom transformation or input.

@@ -22,7 +22,8 @@ with sync_playwright() as p:
  assert page.evaluate('location.hash')=='#guided'
  assert page.evaluate('G.result.graph.directed') is True
  assert page.evaluate('gResultMatchesConfig()') is True
- assert page.locator('#g-cycle-results svg').count()==14
+ assert page.locator('#g-cycle-results svg').count()>=14
+ assert page.locator('#g-cycle-before-after svg').count()==1
  assert page.evaluate('state.result') is None, 'Guided rendering must not overwrite Laboratory state'
  assert page.evaluate('gReportHtml().includes("Cycle research")')
  assert page.evaluate('G.result.cycle_analysis.method_version')==2
@@ -45,5 +46,5 @@ with sync_playwright() as p:
  page.set_viewport_size({'width':390,'height':844});page.wait_for_timeout(200)
  assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth'), 'mobile overflow'
  assert not errors,errors
- print('User Study scenario, native settings, 14 cycle charts, SVG/HTML export, undirected rerun and isolated Laboratory state passed.')
+ print('User Study scenario, native settings, cycle comparison charts, SVG/HTML export, undirected rerun and isolated Laboratory state passed.')
  b.close()

@@ -423,7 +423,7 @@ function gResultsHtml() {
         <a class="g-export" href="/api/guided/experiments/${esc(G.job)}/download/csv" data-g-export="csv">${gIcon('layers', 22)}<b>Table</b><small>CSV · measurements & explanations</small></a>
         <button type="button" class="g-export" id="g-report-html">${gIcon('book', 22)}<b>Report</b><small>HTML · charts, text, conclusion</small></button>
         <button type="button" class="g-export" id="g-export-images"><b>Export all charts</b><small>ZIP · PNG images</small></button>
-        <button type="button" class="g-export" id="g-print">${gIcon('download', 22)}<b>PDF</b><small>Print or save this page</small></button>
+        <button type="button" class="g-export" id="g-print">${gIcon('download', 22)}<b>PDF</b><small>Print-ready report · A3 landscape</small></button>
       </div>
       <details class="g-provenance"><summary>${gIcon('shield', 16)} Configuration and provenance (everything needed to reproduce this run)</summary>
         <table class="g-review"><tbody>${gProvenanceRows(g).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join('')}</tbody></table>
@@ -810,6 +810,7 @@ async function gRun() {
       throw Error(data?.error ? `The experiment failed: ${data.error}` : 'The experiment did not finish in time. Check Recent experiments in the Laboratory later.');
     }
     G.job = job.id; G.result = data.result; G.snapshot = null;
+    G.trajMetric=payload.concept==='cycle_sequential'?'sequential_cycles':payload.concept.startsWith('cycle_')?'projection_cycles':'bridge';
     G.running = false; G.step = 5;
     gEvent('run_complete', 'review', {job_id: job.id});
     toast('Experiment complete. Read the requested versus achieved change before the impact.');
@@ -838,6 +839,9 @@ function gProvenanceRows(g) {
     ['Run ID', esc(G.job)], ['Configuration hash', `<code>${esc(p.config_hash)}</code>`], ['Engine request hash', `<code>${esc(p.request_hash || '')}</code>`],
     ['Generated (UTC)', esc(p.generated_at)], ['Guided version', esc(p.guided_version)], ['Dataset', `${esc(s.dataset)} · ${esc(p.dataset_source)}${p.dataset_fixture_sha256 ? ` · sha256 <code>${esc(p.dataset_fixture_sha256.slice(0, 16))}…</code>` : ''}`],
     ['Model', esc(s.model)], ['Concept', `${esc(s.concept)}${s.custom_code ? ' (custom code included in JSON)' : ''}`], ['Direction / size', `${esc(s.direction)} ${gPct(s.delta)}`],
+    ['Graph interpretation', G.result.graph.directed?'Directed':'Undirected'],
+    ['Added transfer amount strategy',esc(s.amount_strategy||'global_mean')],
+    ['Cycle settings',esc(`maximum length ${s.cycle_max_length||4}; strict duration ${s.cycle_max_span||86400}s; window ${s.cycle_window_days||60}d / stride ${s.cycle_stride_days||30}d`)],
     ['Target snapshot', s.target_snapshot === null ? 'latest' : String(s.target_snapshot + 1)], ['Seed', String(s.seed)],
     ['Comparison models', esc(s.sweep.models.join(', '))], ['Comparison concepts', esc(s.sweep.concepts.join(', ') || '—')], ['Request sizes', esc(s.sweep.deltas.map(gPct).join(', '))],
     ['Seed repeats', `${s.sweep.repeats} (${esc(s.sweep.variation)})`], ['Graph sizes', esc(s.sweep.sizes.join(', ') || '—')], ['Matched sweep', s.sweep.matched ? 'yes' : 'no'],
@@ -908,6 +912,12 @@ function gRerunGraphMode(mode){
   G.step=4;gRun();
 }
 function gWireResults() {
+  document.querySelectorAll('#g-report table').forEach(table=>{
+    const parent=table.parentElement;
+    if(parent.closest('.g-table-scroll,.g-matrix-register')||['auto','scroll'].includes(getComputedStyle(parent).overflowX))return;
+    const wrapper=document.createElement('div');wrapper.className='g-table-scroll';
+    parent.insertBefore(wrapper,table);wrapper.append(table);
+  });
   if(G.result.cycle_analysis&&$('g-cycle-results'))renderCycleResearch(G.result,$('g-cycle-results'),{prefix:'g-',job:G.job,onMode:gRerunGraphMode});
   document.querySelectorAll('[data-g-graphmode]').forEach(select=>select.onchange=()=>{if(select.value){gRerunGraphMode(select.value);}});
   document.querySelectorAll('[data-g-jump]').forEach(a => a.onclick = e => { e.preventDefault(); $(a.dataset.gJump)?.scrollIntoView({behavior: 'smooth', block: 'start'}); });
@@ -946,7 +956,13 @@ function gWireResults() {
   };
   document.querySelectorAll('[data-g-export]').forEach(a => a.addEventListener('click', () => gEvent('export', 'results', {job_id: G.job})));
   $('g-report-html').onclick = () => { gEvent('export', 'results', {job_id: G.job}); downloadText(gReportHtml(), `tgap-guided-report-${G.job.slice(0, 8)}.html`, 'text/html'); };
-  $('g-print').onclick = () => { gEvent('export', 'results', {job_id: G.job}); document.querySelectorAll('#g-report details').forEach(d => d.open = true); window.print(); };
+  $('g-print').onclick = () => {
+    gEvent('export','results',{job_id:G.job});
+    const report=window.open('','_blank');
+    if(!report){toast('Allow the report window to open, or download the HTML report and print it.');return;}
+    report.document.open();report.document.write(gReportHtml());report.document.close();report.focus();
+    setTimeout(()=>report.print(),250);
+  };
   gWireResultsInner();
 }
 function gWireExplore() {
@@ -962,6 +978,15 @@ function gWireResultsInner() {
   if (metric) metric.onchange = () => { G.trajMetric = metric.value; $('g-fig-trajectory').innerHTML = gRender_.trajectory(G.result.guided.charts.find(c => c.id === 'trajectory')); gWireResultsInner(); };
 }
 
+function gReportGraphics(canvas){
+  if(!canvas)return '';
+  if(canvas.querySelector('.nx-explorer'))return gExportSvg(canvas);
+  return [...canvas.querySelectorAll('svg:not(.g-icon)')].map(svg=>{
+    const copy=svg.cloneNode(true),box=svg.viewBox.baseVal;
+    copy.style.minWidth='0';copy.setAttribute('width',box.width);copy.setAttribute('height',box.height);
+    return new XMLSerializer().serializeToString(copy);
+  }).join('');
+}
 function gReportHtml() {
   const g = G.result.guided;
   const cards = [...document.querySelectorAll('#g-report .g-chart')].map(card => {
@@ -971,15 +996,15 @@ function gReportHtml() {
     const published = card.querySelector('.g-published');
     return `<section><h3>${esc(chart.title)} <small>(${esc(chart.paper)} · ${esc(chart.status)})</small></h3>
       ${chart.scope ? `<p><i>${esc(chart.scope)}</i></p>` : ''}${chart.deviation ? `<p><b>Deviation from the paper:</b> ${esc(chart.deviation)}</p>` : ''}
-      ${graphic ? gExportSvg(canvas) : ''}
+      ${graphic ? gReportGraphics(canvas) : ''}${[...card.querySelectorAll('table')].filter(t=>!t.closest('.nx-explorer')).map(t=>t.outerHTML).join('')}
       ${chart.explanation.easy_shows ? `<p><b>What this chart shows:</b> ${esc(chart.explanation.easy_shows)}<br><b>What your result shows:</b> ${esc(chart.explanation.easy_result)}</p>` : ''}
       ${published ? `<p><i>The paper's original ${esc(chart.paper)} is shown next to this chart in the app as a reference; it is not part of this run.</i></p>` : ''}
       <dl>${G_PARTS.map(([k, label]) => `<dt>${label}</dt><dd>${esc(chart.explanation[k])}</dd>`).join('')}</dl><p class="axes">${esc(chart.axes)}</p></section>`;
   }).join('');
-  const cycleReport=$('g-cycle-results')?.cloneNode(true);if(cycleReport)cycleReport.querySelectorAll('button,.figure-downloads').forEach(el=>el.remove());
+  const cycleReport=$('g-cycle-results')?.cloneNode(true);if(cycleReport){cycleReport.querySelectorAll('button,.figure-downloads').forEach(el=>el.remove());cycleReport.querySelectorAll('svg').forEach(svg=>{const box=svg.viewBox.baseVal;svg.setAttribute('width',box.width);svg.setAttribute('height',box.height);});}
   const summary = document.querySelector('#g-report .g-stats')?.outerHTML || '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>TGAP guided experiment ${esc(G.job.slice(0, 8))}</title>
-    <style>body{font-family:Arial,sans-serif;max-width:960px;margin:24px auto;color:#18283e;line-height:1.5;padding:0 16px}svg{max-width:100%;height:auto;border:1px solid #e3e8ee}section{page-break-inside:avoid;margin:28px 0}dt{font-weight:bold;margin-top:6px}dd{margin:0 0 4px 0}.g-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}.g-stat{border:1px solid #e3e8ee;padding:8px;border-radius:6px}.g-stat span{display:block}.stat-label{font-size:12px;color:#566b82}table{border-collapse:collapse}td,th{border:1px solid #e3e8ee;padding:4px 8px;text-align:left;vertical-align:top}.axes{font-size:13px;color:#566b82}.conclusion{background:#eef6f4;padding:12px;border-left:3px solid #398b7b}</style></head><body>
+    <style>body{font-family:Arial,sans-serif;max-width:1600px;margin:24px auto;color:#18283e;line-height:1.5;padding:0 16px}svg{display:block;width:auto;min-width:0!important;max-width:100%;height:auto;border:1px solid #e3e8ee}tr{break-inside:avoid}thead{display:table-header-group}@media print{body{max-width:none;margin:0;padding:0}section{break-inside:auto}svg{break-inside:avoid}table{width:100%;table-layout:fixed}td,th{overflow-wrap:anywhere}}section{page-break-inside:avoid;margin:28px 0}dt{font-weight:bold;margin-top:6px}dd{margin:0 0 4px 0}.g-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}.g-stat{border:1px solid #e3e8ee;padding:8px;border-radius:6px}.g-stat span{display:block}.stat-label{font-size:12px;color:#566b82}table{border-collapse:collapse}td,th{border:1px solid #e3e8ee;padding:4px 8px;text-align:left;vertical-align:top}.axes{font-size:13px;color:#566b82}.conclusion{background:#eef6f4;padding:12px;border-left:3px solid #398b7b}@page{size:A3 landscape;margin:12mm}@media print{section{page-break-inside:auto;break-inside:auto}svg{width:auto!important;max-width:100%;break-inside:avoid;page-break-inside:avoid}.figure-canvas{overflow:visible}.figure-card{break-inside:avoid;page-break-inside:avoid}h2,h3{break-after:avoid;page-break-after:avoid}thead{display:table-header-group}tr{break-inside:avoid}} </style></head><body>
     <h1>TGAP Guided User Study — experiment report</h1><p>Run ${esc(G.job)} · configuration ${esc(g.config_hash)} · generated ${esc(g.provenance.generated_at)} UTC</p>
     <h2>Status</h2><p>${esc(g.experiment_status.label)}${g.experiment_status.partial ? ' (partial: ' + esc(g.experiment_status.failed_stages.join(', ')) + ')' : ''}</p>
     <h2>Summary</h2>${summary}
@@ -1077,7 +1102,7 @@ function gKeyBand(guide, width, y0) {
 function gFrame(title, content, width, height) {
   const g = G.result.guided;
   if (G.currentChart?.title) title = G.currentChart.title;   // the image carries the same title as its card
-  const caption = `TGAP guided study | ${g.spec.dataset} | ${gName.model(g.spec.model)} | ${gTerms(g.selected_concept)} ${g.spec.direction} ${gPct(g.spec.delta)} | seed ${g.spec.seed} | run ${G.job.slice(0, 8)}`;
+  const caption = `TGAP guided study | ${G.result.graph.directed?'Directed':'Undirected'} | ${g.spec.dataset} | Primary: ${gName.model(g.spec.model)} | ${gTerms(g.selected_concept)} ${g.spec.direction} ${gPct(g.spec.delta)} | seed ${g.spec.seed} | run ${G.job.slice(0, 8)}`;
   const titleLines = gWrap(gTerms(title), Math.max(20, Math.floor((width - 30) / 10)));
   const headingHeight = 18 + titleLines.length * 22;
   const captionLines = gWrap(caption, Math.max(20, Math.floor((width - 30) / 7)));
@@ -1174,7 +1199,7 @@ const gRender_ = {
     const d = chart.data, cols = [];
     d.deltas.forEach(delta => ['increase', 'decrease'].forEach(dir => cols.push([delta, dir])));
     const cw = 64, W = Math.max(560, 170 + cols.length * cw), H = 50 + d.concepts.length * 38;
-    const color = {ok: '#e3f1ea', edge_count_infeasible: '#f8dcd9', saturated: '#fbe7cd', wrong_direction: '#efd9f0', no_property_change: '#e6e6e6'};
+    const color = {ok: '#e3f1ea', edge_count_infeasible: '#f8dcd9', saturated: '#fbe7cd', wrong_direction: '#efd9f0', no_property_change: '#e6e6e6',cycle_search_truncated:'#efd9f0'};
     let s = cols.map(([delta, dir], i) => gText(170 + i * cw + cw / 2, 14, `${dir === 'increase' ? '+' : '−'}${gPct(delta)}`, {anchor: 'middle', size: 12})).join('');
     d.concepts.forEach((concept, j) => {
       s += gText(160, 46 + j * 38, concept, {anchor: 'end', size: 13, fill: G_INK});
@@ -1182,11 +1207,11 @@ const gRender_ = {
         const cell = d.grid.find(g => g.concept === concept && Math.abs(g.delta - delta) < 1e-9 && g.direction === dir);
         const st = cell?.status || 'missing';
         s += `<rect x="${170 + i * cw}" y="${26 + j * 38}" width="${cw - 4}" height="32" rx="4" fill="${color[st] || '#f3f6fa'}"><title>${esc(concept)} ${dir} ${gPct(delta)}: ${esc(st)}${cell?.reason ? ' — ' + esc(cell.reason) : ''}</title></rect>`
-          + gText(170 + i * cw + cw / 2 - 2, 46 + j * 38, st === 'ok' ? (cell.noop ? 'no-op' : 'valid') : st === 'missing' ? '—' : st.replace('edge_count_infeasible', 'edges').replace('no_property_change', 'no change').replace('wrong_direction', 'wrong dir'), {anchor: 'middle', size: 11, fill: G_INK});
+          + gText(170 + i * cw + cw / 2 - 2, 46 + j * 38, st === 'ok' ? (cell.noop ? 'no-op' : 'valid') : st === 'missing' ? '—' : st.replace('edge_count_infeasible', 'edges').replace('no_property_change', 'no change').replace('wrong_direction', 'wrong dir').replace('cycle_search_truncated','partial'), {anchor: 'middle', size: 11, fill: G_INK});
       });
     });
     const c = d.counts;
-    const table = `<table class="g-table"><thead><tr><th>Total rows</th><th>Valid</th><th>Invalid</th><th>Edge-count infeasible</th><th>Saturated</th><th>Wrong direction</th><th>No property change</th></tr></thead><tbody><tr><td>${c.total}</td><td>${c.valid}</td><td>${c.invalid}</td><td>${c.edge_count_infeasible}</td><td>${c.saturated}</td><td>${c.wrong_direction}</td><td>${c.no_property_change}</td></tr></tbody></table>`;
+    const table = `<table class="g-table"><thead><tr><th>Total rows</th><th>Valid</th><th>Invalid</th><th>Edge-count infeasible</th><th>Saturated</th><th>Wrong direction</th><th>No property change</th><th>Cycle search truncated</th></tr></thead><tbody><tr><td>${c.total}</td><td>${c.valid}</td><td>${c.invalid}</td><td>${c.edge_count_infeasible}</td><td>${c.saturated}</td><td>${c.wrong_direction}</td><td>${c.no_property_change}</td><td>${c.cycle_search_truncated||0}</td></tr></tbody></table>`;
     return gFrame('Validity of every tested setting (same for every model)', s, W, H) + `<p class="field-help">Counts across all ${d.models} model(s), in the format of the paper's Table 5:</p>${table}`;
   },
   delta(chart) {
@@ -1356,7 +1381,7 @@ const gRender_ = {
     return gFrame(`When ${chart.data.concept} matters: one snapshot at a time (x: snapshot, y: prediction difference)`, s, W, H);
   },
   trajectory(chart) {
-    const d = chart.data, metric = G.trajMetric, names = {bridge: 'Bridge Width', density: 'Density', centralization: 'Centralization'};
+    const d = chart.data, names = {bridge: 'Bridge Width', density: 'Density', centralization: 'Centralization',...(d.original[0]?.projection_cycles!==undefined?{projection_cycles:'Snapshot projection cyclicity',sequential_cycles:'Snapshot strict-time cyclicity'}:{})},metric=names[G.trajMetric]?G.trajMetric:'bridge';
     const series = [['Original', d.original, '#29445f', '']].concat(Object.entries(d.transformed).map(([dir, t]) => [`${dir} (${d.status[dir]})`, t, dir === 'increase' ? G_POS : G_NEG, '6 4']));
     const W = 780, H = 300, n = d.original.length, x = gScale(0, Math.max(1, n - 1), 90, W - 30);
     const [lo, hi] = gExtent(series.flatMap(([, t]) => t.map(r => r[metric])), false), y = gScale(lo, hi, H - 60, 15);
@@ -1368,10 +1393,10 @@ const gRender_ = {
     for (let i = 0; i < n; i += Math.max(1, Math.ceil(n / 12))) s += gText(x(i), H - 42, String(i + 1), {anchor: 'middle', size: 11});
     s += gText((90 + W - 30) / 2, H - 24, 'Snapshot', {anchor: 'middle'}) + gLegend(series.map(([label, , color]) => [color, label]), 100, H - 4);
     const select = `<div class="g-row g-tight"><label for="g-traj-metric">Measure</label><select id="g-traj-metric">${Object.entries(names).map(([k, v]) => `<option value="${k}" ${k === metric ? 'selected' : ''}>${v}</option>`).join('')}</select></div>`;
-    return select + gFrame(`${names[metric]} through time: original and transformed`, s, W, H + 6);
+    return select + gFrame(`${names[metric]} through time: original and transformed`, s, W, H + 6)+(metric.includes('cycles')?'<p class="field-help">Cyclicity inside each observation snapshot. Whole-history projection, strict-time and overlapping-window metrics appear in Cycle research.</p>':'');
   },
   edge_time(chart) { return gWithMain(() => liveEdgeTime(G.result.analyses)); },
-  bars(chart) { return gWithMain(() => liveBar(chart.data.rows, row => 'Edge ' + row.u + '–' + row.v, 'Measured edge removals (whole history)')); },
+  bars(chart) { return gWithMain(() => liveBar(chart.data.rows, row => 'Edge ' + row.u + (G.result.graph.directed?' → ':' — ') + row.v, 'Measured edge removals (whole history)')); },
   dependence(chart) {
     return gWithMain(() => (chart.data.nodes ? liveScatter(chart.data.nodes.rows, 'total_degree', 'Node structure versus measured response', 'Total degree across snapshots') : '')
       + (chart.data.edges ? liveScatter(chart.data.edges.rows, 'snapshots_present', 'Edge persistence versus measured response', 'Snapshots containing the edge') : ''));
@@ -1381,24 +1406,32 @@ const gRender_ = {
     return TgapNetwork.render(chart, G.snapshot);
   },
   bridge_matrix(chart) {
-    const d = chart.data, labels = d.labels, k = labels.length, cell = Math.min(90, 300 / k), W = 780, H = 70 + k * cell;
-    let s = '';
-    Object.entries(d.directions).forEach(([dir, info], p) => {
-      const x0 = 120 + p * (k * cell + 160);
-      s += gText(x0, 14, dir === 'increase' ? 'Increase' : 'Decrease', {size: 13, fill: G_INK, weight: 'bold'});
-      for (let i = 0; i < k; i++) {
-        s += gText(x0 - 8, 50 + i * cell + cell / 2, String(labels[i]).slice(0, 12), {anchor: 'end', size: 11}) + gText(x0 + i * cell + cell / 2, 34, String(labels[i]).slice(0, 10), {anchor: 'middle', size: 11});
-        for (let j = 0; j < k; j++) {
-          let before, after;
-          if (i === j) { before = info.internal_before[i]; after = info.internal_after[i]; }
-          else { const m = info.bridge_matrix.find(b => (b.pair[0] === Math.min(i, j) && b.pair[1] === Math.max(i, j))); before = m?.before; after = m?.after; }
-          const changed = before !== after, fill = !changed ? (i === j ? '#f3f6fa' : '#edf3fb') : after > before ? '#cfe0f1' : '#f6dccb';
-          s += `<rect x="${x0 + j * cell}" y="${42 + i * cell}" width="${cell - 3}" height="${cell - 3}" rx="4" fill="${fill}"><title>${esc(labels[i])}–${esc(labels[j])}: ${before} → ${after}</title></rect>` + gText(x0 + j * cell + cell / 2 - 1, 42 + i * cell + cell / 2 + 4, `${before}→${after}`, {anchor: 'middle', size: cell < 50 ? 9 : 12, fill: G_INK});
-        }
+    const d=chart.data,k=d.labels.length,large=k>12,cell=large?Math.max(6,Math.min(14,480/k)):34;
+    const size=k*cell,W=Math.max(780,size+170),panelH=size+88;
+    const ordered=!!d.directed,legacyDirected=G.result.graph.directed&&d.directed===undefined;
+    const plots=[];
+    Object.entries(d.directions).forEach(([direction,info])=>{
+      let body='';
+      const x0=105,y0=54;
+      body+=gText(x0,y0-35,direction==='increase'?'Increase request':'Decrease request',{weight:'bold',fill:G_INK});
+      body+=gText(x0,y0-17,ordered?'Rows: sender community · columns: receiver community':'Rows / columns: communities (undirected ties)',{size:12});
+      body+=`<rect x="${x0}" y="${y0}" width="${size}" height="${size}" fill="#f1f5f9" stroke="#b8c8d8"/>`;
+      const entries=info.community_counts||[...info.internal_before.map((v,i)=>({source:i,target:i,before:v,after:info.internal_after[i]})),...info.bridge_matrix.flatMap(m=>[m.pair,[...m.pair].reverse()].map(([source,target])=>({source,target,before:m.before,after:m.after})))];
+      const step=large?Math.ceil(k/12):1;
+      for(let i=0;i<k;i++)if(i%step===0||i===k-1){body+=gText(x0-8,y0+(i+.5)*cell+4,`C${i+1}`,{anchor:'end',size:11})+gText(x0+(i+.5)*cell,y0-4,`C${i+1}`,{anchor:'middle',size:11});}
+      for(const row of entries){
+        if(row.before===0&&row.after===0)continue;
+        const changed=row.before!==row.after,fill=changed?(row.after>row.before?'#329a81':'#d18a52'):'#9bb8d1';
+        const x=x0+row.target*cell,y=y0+row.source*cell;
+        body+=`<rect x="${x+.4}" y="${y+.4}" width="${Math.max(.5,cell-.8)}" height="${Math.max(.5,cell-.8)}" fill="${fill}"><title>${esc(d.labels[row.source])} ${ordered?'→':'↔'} ${esc(d.labels[row.target])}: ${row.before} → ${row.after}</title></rect>`;
+        if(!large)body+=gText(x+cell/2,y+cell/2+4,`${row.before}→${row.after}`,{anchor:'middle',size:10,fill:G_INK});
       }
+      body+=gText(x0,y0+size+20,large?'Gray: zero · blue: unchanged tie · green: gain · orange: loss. Hover for exact counts.':'Each cell shows original → transformed count.',{size:11});
+      if(legacyDirected)body+=gText(20,panelH+25,'Legacy aggregate: directions were combined; rerun for directional counts.',{size:11});
+      plots.push(gFrame('Community flows · '+direction,body,W,panelH+35));
     });
-    s += gText(20, H - 6, 'Off-diagonal: edges between two communities · diagonal: internal edges · target snapshot', {size: 12});
-    return gFrame('Community-pair edges in the target snapshot (original → transformed)', s, W, H);
+    const register=`<details><summary>Exact community counts and labels</summary><div class="g-matrix-register"><table class="g-table"><thead><tr><th>Request</th><th>Source</th><th>Target</th><th>Before</th><th>After</th></tr></thead><tbody>${Object.entries(d.directions).flatMap(([direction,info])=>(info.community_counts||[]).map(row=>`<tr><td>${esc(direction)}</td><td>C${row.source+1} · ${esc(d.labels[row.source])}</td><td>C${row.target+1} · ${esc(d.labels[row.target])}</td><td>${row.before}</td><td>${row.after}</td></tr>`)).join('')}</tbody></table></div><p class="field-help">Only nonzero before/after cells are listed; unlisted cells are zero. ${ordered?'Direction is preserved.':'Off-diagonal entries mirror undirected ties.'}</p></details>`;
+    return plots.join('')+register;
   },
   leakage(chart) {
     const rows = chart.data.rows.filter(r => Math.abs(Math.abs(r.requested_delta) - chart.data.delta) < 1e-9);
