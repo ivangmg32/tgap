@@ -328,6 +328,13 @@ JOB_LIMITS = {'applications':dict(seconds=90,cpu=80,output=16*1024*1024),
               'guided':dict(seconds=240,cpu=230,output=16*1024*1024)}
 
 
+def worker_environment():
+    # Windows normalizes os.environ keys to uppercase. Look up SystemRoot
+    # directly so Winsock can initialize without inheriting server secrets.
+    allowed = ('SystemRoot','WINDIR','TEMP','TMP','PATH','HOME')
+    return {key: os.environ[key] for key in allowed if key in os.environ}
+
+
 def run_job(job_id, spec, kind='lab'):
     neural=spec.get('model')=='transaction_tgn' or 'transaction_tgn' in (spec.get('sweep') or {}).get('models',[])
     limits = dict(JOB_LIMITS[kind])
@@ -341,7 +348,7 @@ def run_job(job_id, spec, kind='lab'):
     process = None
     try:
         # Credentials and session data are never passed to the worker.
-        env = {k:v for k,v in os.environ.items() if k in ('SystemRoot','WINDIR','TEMP','TMP','PATH','HOME')}
+        env = worker_environment()
         process = subprocess.Popen([sys.executable,'-I',str(Path(__file__).with_name('worker.py')),str(incoming),str(outgoing)],
                     cwd=JOBS,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,env=env,
                     creationflags=subprocess.CREATE_NO_WINDOW if os.name=='nt' else 0)

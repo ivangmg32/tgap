@@ -3,6 +3,8 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -17,7 +19,7 @@ shutil.copytree(ROOT/'fixtures',TEMP/'data'/'datasets')
 os.environ['TGAP_SANDBOX_HOME']=str(TEMP)
 
 from fastapi.testclient import TestClient
-from sandbox.app import app, POOL
+from sandbox.app import app, POOL, worker_environment
 from sandbox.engine import execute, CUSTOM_TEMPLATE, generated_program, load_core
 from sandbox.restricted import Interpreter, CodeError
 
@@ -35,6 +37,13 @@ def spec(**kwargs):
 
 
 class EngineTests(unittest.TestCase):
+    def test_isolated_worker_can_initialize_sockets(self):
+        with patch.dict(os.environ, {'TGAP_TEST_SECRET':'private'}):
+            env = worker_environment()
+        self.assertNotIn('TGAP_TEST_SECRET', env)
+        subprocess.run([sys.executable, '-I', '-c', 'import socket; socket.socket().close()'],
+                       env=env, check=True, timeout=20)
+
     def test_known_truth_and_call_count(self):
         result=execute(spec(),SOURCE,TEMP/'data')
         self.assertEqual(result['summary']['model_calls'],7)
