@@ -45,6 +45,21 @@ MODELS = {
     'persistence_centralization': ('Present · centralization', 'Reads hub concentration in the last snapshot.'),
     'trend_clustering': ('Forecast · clustering', 'Extrapolates how interconnected neighbors are.'),
 }
+LEARNED_MODELS = {'transaction_light': ('Learned · temporal transactions',
+    'Pretrained lightweight temporal link predictor for Ethereum / Bytom. Fixed future queries; not TGN or fraud detection.')}
+ALL_MODELS = {**MODELS, **LEARNED_MODELS}
+
+
+def supported_models(dataset):
+    return list(MODELS) + (list(LEARNED_MODELS) if dataset=='ethereum_bytom' else [])
+
+
+def transaction_model(spec):
+    from core.TransactionPredictor import TransactionPredictor
+    mode='undirected' if spec.get('graph_mode')=='undirected' else 'directed'
+    return TransactionPredictor(Path(__file__).resolve().parents[1]/'fixtures'/'models'/f'transaction_predictor_{mode}.json')
+
+
 SYNTHETIC = {
     'stable': ('Stable ecosystem', 'Two communities, a steady bridge, mild turnover.'),
     'decaying-bridge': ('Bridge decay', 'An exact, shrinking bridge for comparing present and history.'),
@@ -88,7 +103,7 @@ def catalogue(data_root):
         datasets.append(dict(id=p.stem, name=meta.get('dataset',p.stem).replace('_',' ').replace('-',' ').title(),
                              description=meta.get('graph_edges_are',meta.get('description','Observed temporal interactions.')),
                              family='real', available=True, nodes=len(fixture['nodes']), snapshots=len(fixture['snapshots'])))
-    return dict(datasets=datasets, models=[dict(id=k,name=n,description=d) for k,(n,d) in MODELS.items()],
+    return dict(datasets=datasets, models=[dict(id=k,name=n,description=d,learned=k in LEARNED_MODELS,datasets=['ethereum_bytom'] if k in LEARNED_MODELS else None) for k,(n,d) in ALL_MODELS.items()],
                 transformations=[dict(id=k,name=n,description=d) for k,(n,d) in TRANSFORMS.items()],
                 examples=EXAMPLES, custom_template=CUSTOM_TEMPLATE)
 
@@ -157,6 +172,23 @@ def world(spec, core, data_root):
         if not 1 <= int(target) < len(graphs):
             raise ValueError(f'Target snapshot must be between 2 and {len(graphs)} (1-based).')
         graphs, labels = graphs[:int(target)+1], labels[:int(target)+1]
+    if spec.get('model') in LEARNED_MODELS or spec.get('transaction_history'):
+        if spec['dataset']!='ethereum_bytom':raise ValueError('The pretrained transaction model supports Ethereum / Bytom only.')
+        trained=transaction_model(spec);cutoff=trained.cutoff
+        if meta.get('source_sha256')!=trained.checkpoint['source_sha256']:raise ValueError('Transaction checkpoint does not match the dataset source.')
+        if graphs[-1].graph.get('time_range',(0,0))[1]<cutoff:raise ValueError('The pretrained model needs the latest target; earlier histories precede its training period.')
+        retained=[]
+        for g in graphs:
+            h=g.__class__();h.add_nodes_from(g.nodes(data=True));h.graph.update(g.graph)
+            lo,hi=h.graph['time_range'];h.graph['time_range']=(lo,min(hi,cutoff))
+            for u,v,d in g.edges(data=True):
+                events=[e for e in d.get('events',[]) if e[0]<cutoff]
+                if events:h.add_edge(u,v,**{**d,'events':events,'weight':sum(e[1] for e in events)})
+            retained.append(h)
+        graphs=retained
+        meta={**meta,'prediction_protocol':'Frozen pretrained transaction model; all compared models share history strictly before the held-out forecast origin.',
+              'forecast_origin':cutoff,'retained_events':sum(len(d['events']) for g in graphs for _,_,d in g.edges(data=True)),
+              'future_events_excluded':True}
     return graphs, comm, labels, meta
 
 
@@ -226,6 +258,9 @@ def build(spec, core, comm):
         if raw.name in [t.name for t in transforms]:
             raise CodeError('Give your custom concept a distinct name.')
         transforms.append(SafeCustom())
+    if spec['model'] in LEARNED_MODELS:
+        if spec['dataset']!='ethereum_bytom':raise ValueError('The pretrained transaction model supports Ethereum / Bytom only.')
+        return transaction_model(spec),transforms
     return models[spec['model']], transforms
 
 
@@ -367,4 +402,5 @@ def execute(spec, root, data_root):
         from sandbox.cycle_analysis import cycle_analysis
         result['cycle_analysis']=cycle_analysis(core,graphs,comm,transforms,captured,rows,spec)
     result['request_hash'] = hashlib.sha256(json.dumps(spec,sort_keys=True).encode()).hexdigest()
+    if spec['model'] in LEARNED_MODELS:result['learned_model']=model.report()
     return result

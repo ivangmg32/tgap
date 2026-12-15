@@ -60,7 +60,7 @@ with sync_playwright() as p:
    else:
     page.evaluate("""({mode,concept,concepts}) => {
     G.config.graph_mode=mode;G.config.concept=concept;G.config.model='trend_clustering';G.config.seed=42;
-    G.config.sweep={models:G.cat.models.map(m=>m.id),concepts:concepts,deltas:[.1,.25,.5],repeats:2,variation:'transformation',sizes:[],matched:true};
+    G.config.sweep={models:G.cat.models.filter(m=>!m.learned).map(m=>m.id),concepts:concepts,deltas:[.1,.25,.5],repeats:2,variation:'transformation',sizes:[],matched:true};
     gGo(4);
    }""",{'mode':mode,'concept':concept,'conceptCount':len(concepts),'concepts':concepts})
     page.locator('#g-run').click()

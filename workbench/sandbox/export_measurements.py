@@ -42,6 +42,11 @@ def cycle_export_rows(analysis):
 
 def additional_measurements(result):
     rows=cycle_export_rows(result.get('cycle_analysis'))
+    trained=result.get('learned_model')
+    if trained:
+        rows.append(dict(record='metadata',stage='trained_protocol',architecture=trained['architecture'],score_definition=trained['output'],source_sha256=trained['source_sha256'],history_events=trained['training']['observed_events_before_forecast'],withheld_events=trained['training']['withheld_events'],negative_sampling=trained['training']['negative_sampling'],checkpoint_sha256=trained['checkpoint_sha256'],forecast_origin=trained['forecast_origin'],forecast_end=trained['forecast_end'],queries=trained['queries']))
+        rows.extend(dict(record='measurement',stage='model_coefficients',**item) for item in trained['coefficients'])
+        rows.extend(dict(record='measurement',stage='model_evaluation',model=key,**value) for key,value in dict(learned=trained['evaluation']['test'],without_path_features=trained['evaluation']['without_path_features'],**trained['evaluation']['baselines']).items())
     analyses=result.get('analyses') or {}
     for stage,key in [('node_occlusion','nodes'),('edge_occlusion','edges')]:
         rows.extend(dict(record='measurement',stage=stage,**r) for r in (analyses.get(key) or {}).get('rows',[]))

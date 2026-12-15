@@ -7,6 +7,10 @@ core/GraphMetric.py, core/GraphExplainer.py).
 """
 
 MODELS = {
+    'transaction_light': dict(name='Temporal Transactions — Lightweight Learned Predictor',technical='Learned · temporal transactions',
+        code='TransactionPredictor(checkpoint)',reads='observed events before a frozen forecast origin',
+        calculates='scores a fixed set of held-out future transfers using frozen temporal activity/path features',
+        output='a sampled link score from 0 to 1',why='a fast learned temporal baseline; not a neural TGN or fraud detector'),
     'persistence_bridge': dict(
         name='Bridge Width — Current Snapshot', technical='Present · bridge width',
         code='PersistenceTemporalModel(BridgeWidthMetric(communities))', reads='only the latest snapshot',

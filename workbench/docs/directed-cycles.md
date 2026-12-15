@@ -254,3 +254,9 @@ The full web-plus-metric suite passed 162 tests and 27 subtests; 55 targeted cor
 tests passed. Six cycle primary explanations were numerically unchanged by the
 cohesion fix. Representative directed/undirected print reports were generated
 and checked, including the formerly blocked validity grid.
+
+A separately pretrained, lightweight logistic transaction model is now optional
+in User Study and Laboratory. See [learned-transactions.md](learned-transactions.md)
+for its frozen forecast origin, chronological holdout, sampled-link evaluation
+and limits. It uses a common pre-test history for all compared models and does
+not establish TGNN fidelity or fraud detection accuracy.

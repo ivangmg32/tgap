@@ -79,6 +79,9 @@ function gDefaults() {
     graph_mode:'auto',cycle_max_length:4,cycle_max_span:86400,cycle_window_days:60,cycle_stride_days:30,amount_strategy:'global_mean',target_snapshot: null, custom_code: '', sweep: JSON.parse(JSON.stringify(d.sweep)), scenario: null};
 }
 function gDataset() { return G.cat.datasets.find(d => d.id === G.config.dataset); }
+function gAvailableModels(){return G.cat.models.filter(m=>!m.datasets||m.datasets.includes(G.config.dataset));}
+function gUsesLearned(){return G.config.model==='transaction_light'||G.config.sweep.models.includes('transaction_light');}
+
 
 /* ---------- entry ---------- */
 async function renderGuided() {
@@ -323,7 +326,7 @@ function gTransformationHtml() {
     <details class="g-extra"><summary>${gIcon('layers', 18)} <b>Extra runs for the paper's charts</b> <span>${gPlan().rows} result rows planned · defaults follow the paper — open to adjust</span></summary>
     <p class="field-help">Some paper charts compare several models, concepts or sizes. These settings decide which extra runs happen.</p>
     <div class="g-sweep">
-      <fieldset><legend>Comparison models <span>Figs 2–4, 8, 11</span></legend>${G.cat.models.map(m => `<label class="g-check"><input type="checkbox" name="g-sweep-model" value="${esc(m.id)}" ${s.models.includes(m.id) || m.id === c.model ? 'checked' : ''} ${m.id === c.model ? 'disabled' : ''}>${esc(m.name)}${m.id === c.model ? ' (yours)' : ''}</label>`).join('')}</fieldset>
+      <fieldset><legend>Comparison models <span>Figs 2–4, 8, 11</span></legend>${gAvailableModels().map(m => `<label class="g-check"><input type="checkbox" name="g-sweep-model" value="${esc(m.id)}" ${s.models.includes(m.id) || m.id === c.model ? 'checked' : ''} ${m.id === c.model ? 'disabled' : ''}>${esc(m.name)}${m.id === c.model ? ' (yours)' : ''}</label>`).join('')}</fieldset>
       <fieldset><legend>Comparison concepts <span>Figs 2–4, 11 · Table 5</span></legend>${G.cat.concepts.map(t => `<label class="g-check"><input type="checkbox" name="g-sweep-concept" value="${esc(t.id)}" ${s.concepts.includes(t.id) || t.id === c.concept ? 'checked' : ''} ${t.id === c.concept ? 'disabled' : ''}>${esc(t.name)}${t.id === c.concept ? ' (yours)' : ''}</label>`).join('')}</fieldset>
       <fieldset><legend>Request sizes <span>RQ5, RQ8</span></legend><div class="g-chips">${paper.map(deltaChip).join('')}${extraDeltas.map(deltaChip).join('')}</div>
         <div class="g-row g-tight"><label for="g-add-delta">Add size (%)</label><input id="g-add-delta" type="number" min="2" max="90" step="1" placeholder="e.g. 5"><button type="button" class="text-button" id="g-add-delta-btn">Add</button></div>
@@ -411,6 +414,7 @@ function gResultsHtml() {
         return items.length ? `<details class="g-group" id="g-group-${gr.id}"><summary><span class="g-group-icon">${gIcon(G_GROUP_ICON[gr.id], 20)}</span><span><b>${esc(gr.title)}</b><small>${esc(gr.description)} · ${items.length} chart${items.length > 1 ? 's' : ''}</small></span></summary>${items.map(gChartCard).join('')}</details>` : '';
       }).join('')}
     </section>
+    ${r.learned_model?'<section class="g-section"><h3>Learned transaction model: held-out evaluation</h3><div id="g-learned-results"></div></section>':''}
     ${r.cycle_analysis?'<section class="g-section" id="g-sec-cycles"><h3>Directed and temporal cycle research</h3><div id="g-cycle-results"></div></section>':''}
     <section class="g-section" id="g-sec-ref"><h3><span class="g-sec-letter">C</span> Static figures and published references</h3>
       ${intro('Illustrations and published results that cannot be recomputed in the browser. Anything framed in a dashed gold border is <b>from the paper, not from your run</b>.')}
@@ -552,9 +556,9 @@ function gModelHtml() {
   const out = id => p && !p.loading ? p.outputs.find(o => o.model === id)?.prediction : null;
   const sel = G.cat.models.find(m => m.id === c.model);
   return `${gHero('model')}${gTip('<b>Present</b> models only look at the latest snapshot. <b>Forecast</b> and <b>Trajectory</b> models read the whole history. Picking one of each later makes the temporal charts much more interesting.')}
-    <p class="g-lead">These are the six deterministic model variants used in the paper's real-data study (Table 4). Each returns one number per temporal graph.</p>
+    <p class="g-lead">The six analytical models are joined by a pretrained lightweight transaction predictor on Ethereum / Bytom. Each returns one number for explanation. The learned predictor is logistic regression, not a neural TGN.</p>
     ${gHelp('Why analytical models?', '<p>The paper uses transparent analytical models so that each model\'s response can be reasoned about. Persistence models read only the target snapshot; trend models fit a line to the whole history and forecast one step ahead; the slope model returns only the rate of change. A learned TGN is covered by the paper but must be trained locally (see the reference area of the results).</p>')}
-    <div class="g-card-grid g-models">${G.cat.models.map(m => `
+    <div class="g-card-grid g-models">${gAvailableModels().map(m => `
       <article class="g-card ${c.model === m.id ? 'selected' : ''}"><label><input type="radio" name="g-model" value="${esc(m.id)}" ${c.model === m.id ? 'checked' : ''} ${G.locked.includes('model') ? 'disabled' : ''}>
         <span class="g-card-title">${esc(m.name)}</span></label>
         <p>${esc(m.output)}</p>
@@ -564,10 +568,10 @@ function gModelHtml() {
     <h3 class="g-sub">Target: which prediction?</h3>
     <p class="field-help">The model predicts from the snapshots up to the target. Choosing an earlier target explains the prediction that would have been made at that time, using only the history available then.</p>
     <div class="g-row"><label for="g-target">Target snapshot</label>
-      <select id="g-target" ${G.locked.includes('target_snapshot') ? 'disabled' : ''}>${ds.snapshot_labels.map((label, i) => i === 0 ? '' : `<option value="${i}" ${i === target ? 'selected' : ''}>${i + 1}. ${esc(label)}${i === ds.snapshots - 1 ? ' (latest)' : ''}</option>`).join('')}</select></div>
+      <select id="g-target" ${G.locked.includes('target_snapshot')||gUsesLearned() ? 'disabled' : ''}>${ds.snapshot_labels.map((label, i) => i === 0 ? '' : `<option value="${i}" ${i === target ? 'selected' : ''}>${i + 1}. ${esc(label)}${i === ds.snapshots - 1 ? ' (latest)' : ''}</option>`).join('')}</select></div>
     <div class="g-callout"><b>${esc(sel.name)}</b> at <b>${esc(ds.snapshot_labels[target])}</b> uses snapshots 1–${target + 1}${sel.reads === 'full history' ? ' and forecasts the step after the target' : ''}.
       Original prediction: ${p?.loading ? '<span class="busy-spinner"></span>' : `<b>${esc(number(out(c.model)))}</b> ${esc(sel.unit)}`}.
-      This is a graph-level prediction; the models here do not predict for individual nodes or edges.</div>
+      ${sel.learned?'The learned model aggregates scores for fixed future transaction pairs. Future test events are removed from the history before any intervention. Scores are not fraud probabilities.':'This is a graph-level structural prediction.'}</div>
     ${p?.error ? `<p class="error-text">${esc(p.error)}</p>` : ''}
     ${gNav(1, 3)}`;
 }
@@ -665,12 +669,14 @@ function gWire(step) {
     document.querySelectorAll('[name=g-dataset]').forEach(input => input.onchange = () => {
       c.dataset = input.value; c.target_snapshot = null;
       const ds = gDataset();
+      c.sweep.models=c.sweep.models.filter(id=>gAvailableModels().some(m=>m.id===id));
+      if(!gAvailableModels().some(m=>m.id===c.model))c.model='persistence_bridge';
       if (ds.family !== 'synthetic') { c.sweep.variation = 'transformation'; c.sweep.sizes = []; }
       G.feasibility = null; gLoadPreview(); gRender();
     });
   }
   if (step === 'model') {
-    document.querySelectorAll('[name=g-model]').forEach(input => input.onchange = () => { c.model = input.value; gRender(); });
+    document.querySelectorAll('[name=g-model]').forEach(input => input.onchange = () => { c.model = input.value;if(input.value==='transaction_light')c.target_snapshot=null;G.feasibility=null;gLoadPreview();gRender(); });
     $('g-target').onchange = () => {
       const value = Number($('g-target').value);
       c.target_snapshot = value === gDataset().snapshots - 1 ? null : value;
@@ -683,7 +689,7 @@ function gWire(step) {
     $('g-delta').oninput = () => { c.delta = Number($('g-delta').value) / 100; document.querySelector('output[for=g-delta]').textContent = gPct(c.delta); };
     $('g-delta').onchange = () => { gCheckFeasibility(); gRender(); };
     const collect = (name, cast = String) => [...document.querySelectorAll(`[name=${name}]:checked:not(:disabled)`)].map(e => cast(e.value));
-    document.querySelectorAll('[name=g-sweep-model]').forEach(e => e.onchange = () => { c.sweep.models = collect('g-sweep-model'); gRender(); });
+    document.querySelectorAll('[name=g-sweep-model]').forEach(e => e.onchange = () => { c.sweep.models = collect('g-sweep-model');if(gUsesLearned())c.target_snapshot=null;gLoadPreview();gCheckFeasibility();gRender(); });
     document.querySelectorAll('[name=g-sweep-concept]').forEach(e => e.onchange = () => { c.sweep.concepts = collect('g-sweep-concept'); gRender(); });
     document.querySelectorAll('[name=g-sweep-delta]').forEach(e => e.onchange = () => { c.sweep.deltas = collect('g-sweep-delta', Number); gRender(); });
     document.querySelectorAll('[name=g-size]').forEach(e => e.onchange = () => { c.sweep.sizes = collect('g-size', Number); gRender(); });
@@ -745,10 +751,10 @@ function gApplyScenario(id) {
 function gCycleSettings(c){return Object.fromEntries(['graph_mode','cycle_max_length','cycle_max_span','cycle_window_days','cycle_stride_days','amount_strategy'].map(k=>[k,c[k]]).filter(([,v])=>v!==undefined));}
 async function gLoadPreview() {
   const c = G.config;
-  const key = JSON.stringify([c.dataset,c.seed,c.target_snapshot,gCycleSettings(c)]);
+  const key = JSON.stringify([c.dataset,c.seed,c.target_snapshot,gUsesLearned(),gCycleSettings(c)]);
   G.preview = {loading: true, key};
   try {
-    const data = await api('/guided/preview', {method: 'POST', body: JSON.stringify({dataset:c.dataset,seed:c.seed,target_snapshot:c.target_snapshot,...gCycleSettings(c)})});
+    const data = await api('/guided/preview', {method: 'POST', body: JSON.stringify({dataset:c.dataset,seed:c.seed,target_snapshot:c.target_snapshot,transaction_history:gUsesLearned(),...gCycleSettings(c)})});
     if (G.preview.key !== key) return;
     G.preview = data; G.preview.key = key;
   } catch (error) {
@@ -760,10 +766,10 @@ async function gLoadPreview() {
 async function gCheckFeasibility() {
   const c = G.config;
   if (c.concept === 'custom') { G.feasibility = null; return; }
-  const key = JSON.stringify([c.dataset,c.seed,c.target_snapshot,c.concept,c.delta,gCycleSettings(c)]);
+  const key = JSON.stringify([c.dataset,c.seed,c.target_snapshot,c.concept,c.delta,gUsesLearned(),gCycleSettings(c)]);
   G.feasibility = {loading: true, key};
   try {
-    const data = await api('/guided/feasibility', {method: 'POST', body: JSON.stringify({dataset:c.dataset,seed:c.seed,target_snapshot:c.target_snapshot,concept:c.concept,delta:c.delta,...gCycleSettings(c)})});
+    const data = await api('/guided/feasibility', {method: 'POST', body: JSON.stringify({dataset:c.dataset,seed:c.seed,target_snapshot:c.target_snapshot,concept:c.concept,delta:c.delta,transaction_history:gUsesLearned(),...gCycleSettings(c)})});
     if (G.feasibility.key !== key) return;
     G.feasibility = {...data, key};
   } catch (error) {
@@ -841,6 +847,7 @@ function gProvenanceRows(g) {
     ['Model', esc(s.model)], ['Concept', `${esc(s.concept)}${s.custom_code ? ' (custom code included in JSON)' : ''}`], ['Direction / size', `${esc(s.direction)} ${gPct(s.delta)}`],
     ['Graph interpretation', G.result.graph.directed?'Directed':'Undirected'],
     ['Added transfer amount strategy',esc(s.amount_strategy||'global_mean')],
+    ...(G.result.learned_model?[["Prediction protocol",esc(G.result.meta.prediction_protocol)],["Observed history events",String(G.result.meta.retained_events)],["Frozen forecast origin (UTC)",new Date(G.result.learned_model.forecast_origin*1000).toISOString()]]:[]),
     ['Cycle settings',esc(`maximum length ${s.cycle_max_length||4}; strict duration ${s.cycle_max_span||86400}s; window ${s.cycle_window_days||60}d / stride ${s.cycle_stride_days||30}d`)],
     ['Target snapshot', s.target_snapshot === null ? 'latest' : String(s.target_snapshot + 1)], ['Seed', String(s.seed)],
     ['Comparison models', esc(s.sweep.models.join(', '))], ['Comparison concepts', esc(s.sweep.concepts.join(', ') || '—')], ['Request sizes', esc(s.sweep.deltas.map(gPct).join(', '))],
@@ -918,6 +925,7 @@ function gWireResults() {
     const wrapper=document.createElement('div');wrapper.className='g-table-scroll';
     parent.insertBefore(wrapper,table);wrapper.append(table);
   });
+  if(G.result.learned_model&&$('g-learned-results'))renderTransactionModel(G.result,$('g-learned-results'),'g-');
   if(G.result.cycle_analysis&&$('g-cycle-results'))renderCycleResearch(G.result,$('g-cycle-results'),{prefix:'g-',job:G.job,onMode:gRerunGraphMode});
   document.querySelectorAll('[data-g-graphmode]').forEach(select=>select.onchange=()=>{if(select.value){gRerunGraphMode(select.value);}});
   document.querySelectorAll('[data-g-jump]').forEach(a => a.onclick = e => { e.preventDefault(); $(a.dataset.gJump)?.scrollIntoView({behavior: 'smooth', block: 'start'}); });
@@ -1002,6 +1010,7 @@ function gReportHtml() {
       <dl>${G_PARTS.map(([k, label]) => `<dt>${label}</dt><dd>${esc(chart.explanation[k])}</dd>`).join('')}</dl><p class="axes">${esc(chart.axes)}</p></section>`;
   }).join('');
   const cycleReport=$('g-cycle-results')?.cloneNode(true);if(cycleReport){cycleReport.querySelectorAll('button,.figure-downloads').forEach(el=>el.remove());cycleReport.querySelectorAll('svg').forEach(svg=>{const box=svg.viewBox.baseVal;svg.setAttribute('width',box.width);svg.setAttribute('height',box.height);});}
+  const learnedReport=$('g-learned-results')?.cloneNode(true);if(learnedReport){learnedReport.querySelectorAll('button,.figure-downloads').forEach(el=>el.remove());learnedReport.querySelectorAll('svg').forEach(svg=>{const box=svg.viewBox.baseVal;svg.setAttribute('width',box.width);svg.setAttribute('height',box.height);});}
   const summary = document.querySelector('#g-report .g-stats')?.outerHTML || '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>TGAP guided experiment ${esc(G.job.slice(0, 8))}</title>
     <style>body{font-family:Arial,sans-serif;max-width:1600px;margin:24px auto;color:#18283e;line-height:1.5;padding:0 16px}svg{display:block;width:auto;min-width:0!important;max-width:100%;height:auto;border:1px solid #e3e8ee}tr{break-inside:avoid}thead{display:table-header-group}@media print{body{max-width:none;margin:0;padding:0}section{break-inside:auto}svg{break-inside:avoid}table{width:100%;table-layout:fixed}td,th{overflow-wrap:anywhere}}section{page-break-inside:avoid;margin:28px 0}dt{font-weight:bold;margin-top:6px}dd{margin:0 0 4px 0}.g-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}.g-stat{border:1px solid #e3e8ee;padding:8px;border-radius:6px}.g-stat span{display:block}.stat-label{font-size:12px;color:#566b82}table{border-collapse:collapse}td,th{border:1px solid #e3e8ee;padding:4px 8px;text-align:left;vertical-align:top}.axes{font-size:13px;color:#566b82}.conclusion{background:#eef6f4;padding:12px;border-left:3px solid #398b7b}@page{size:A3 landscape;margin:12mm}@media print{section{page-break-inside:auto;break-inside:auto}svg{width:auto!important;max-width:100%;break-inside:avoid;page-break-inside:avoid}.figure-canvas{overflow:visible}.figure-card{break-inside:avoid;page-break-inside:avoid}h2,h3{break-after:avoid;page-break-after:avoid}thead{display:table-header-group}tr{break-inside:avoid}} </style></head><body>
@@ -1009,7 +1018,7 @@ function gReportHtml() {
     <h2>Status</h2><p>${esc(g.experiment_status.label)}${g.experiment_status.partial ? ' (partial: ' + esc(g.experiment_status.failed_stages.join(', ')) + ')' : ''}</p>
     <h2>Summary</h2>${summary}
     <h2>Configuration and provenance</h2><table>${gProvenanceRows(g).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join('')}</table>
-    <h2>Charts and explanations</h2>${cards}${cycleReport?'<h2>Cycle research</h2>'+cycleReport.innerHTML:''}
+    <h2>Charts and explanations</h2>${cards}${learnedReport?'<h2>Learned transaction model</h2>'+learnedReport.innerHTML:''}${cycleReport?'<h2>Cycle research</h2>'+cycleReport.innerHTML:''}
     <h2>Overall Experiment Conclusion</h2><p class="conclusion">${esc(g.conclusion)}</p>
     <h2>Limitations</h2><ul><li>Results describe model sensitivity to controlled graph changes, not real-world causal effects.</li><li>Invalid rows are excluded and never treated as zero.</li>${g.charts.filter(c => !['ok', 'partial'].includes(c.status)).map(c => `<li>${esc(c.title)}: ${esc(c.status.replaceAll('_', ' '))}${c.scope ? ' — ' + esc(c.scope) : ''}${c.blocked ? ' — ' + esc(c.blocked) : ''}</li>`).join('')}</ul>
     </body></html>`;
@@ -1357,7 +1366,7 @@ const gRender_ = {
         if (!r || !r.valid_for_analysis) s += gText(bx + bw / 2, y(0) - 6, '✕', {anchor: 'middle', size: 14, fill: '#a25353'}) + `<title>${dir}: ${esc(r?.status || 'missing')}</title>`;
         else s += `<rect x="${bx}" y="${Math.min(y(0), y(r.impact))}" width="${bw}" height="${Math.max(1.5, Math.abs(y(r.impact) - y(0)))}" fill="${dir === 'increase' ? G_POS : G_NEG}"><title>${esc(gName.model(m))} ${dir}: ${number(r.impact, true)}</title></rect>`;
       });
-      const labels={persistence_bridge:['Present','Bridge width'],trend_bridge:['Forecast','Bridge width'],slope_bridge:['Trajectory','Bridge slope'],persistence_density:['Present','Density'],persistence_centralization:['Present','Centralization'],trend_clustering:['Forecast','Clustering']}[m]||gWrap(gName.model(m),15);
+      const labels={transaction_light:['Learned','Transactions'],persistence_bridge:['Present','Bridge width'],trend_bridge:['Forecast','Bridge width'],slope_bridge:['Trajectory','Bridge slope'],persistence_density:['Present','Density'],persistence_centralization:['Present','Centralization'],trend_clustering:['Forecast','Clustering']}[m]||gWrap(gName.model(m),15);
       labels.forEach((label,j)=>{s+=gText(x0+gw/2,H-42+j*14,label,{anchor:'middle',size:10.5});});
     });
     s += `<line x1="90" x2="${W - 30}" y1="${y(0)}" y2="${y(0)}" stroke="#8a9db2"/>` + gLegend([[G_POS, 'increase'], [G_NEG, 'decrease'], ['#a25353', '✕ invalid (no value)']], 100, H - 12);

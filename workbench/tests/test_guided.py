@@ -25,7 +25,7 @@ with open(HOME/'users.txt', 'a', encoding='utf-8') as users:
 from fastapi.testclient import TestClient  # noqa: E402
 from sandbox.app import app  # noqa: E402
 from sandbox.chart_registry import INVENTORY, INVENTORY_BY_ID, quartiles  # noqa: E402
-from sandbox.engine import CUSTOM_TEMPLATE, MODELS, TRANSFORMS, generated_program  # noqa: E402
+from sandbox.engine import CUSTOM_TEMPLATE, MODELS, ALL_MODELS, TRANSFORMS, generated_program  # noqa: E402
 from sandbox.guided import execute_guided, stable_hash  # noqa: E402
 from sandbox.interpret import overall_conclusion, experiment_status, fmt  # noqa: E402
 
@@ -263,7 +263,7 @@ class GuidedAPITests(unittest.TestCase):
         data = self.carol.get('/api/guided/catalogue').json()
         email = next(d for d in data['datasets'] if d['id'] == 'email_eu_core')
         self.assertEqual((email['snapshots'], email['nodes'], email['community_sizes']), (12, 201, [109, 92]))
-        self.assertEqual({m['id'] for m in data['models']}, set(MODELS))
+        self.assertEqual({m['id'] for m in data['models']}, set(ALL_MODELS))
         self.assertEqual({c['id'] for c in data['concepts']}, set(TRANSFORMS))
         self.assertTrue(data['inventory']['charts'])
         preview = self.carol.post('/api/guided/preview', json=dict(dataset='stable', target_snapshot=2)).json()

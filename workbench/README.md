@@ -303,3 +303,8 @@ intervention side effects. Graph-mode selectors beside Laboratory figures rerun
 the same configuration. See [methodology and limitations](docs/directed-cycles.md).
 Legacy fixtures remain undirected by default; their original directions cannot
 be reconstructed. No fraud labels or trained TGNN results are invented.
+
+The optional **Learned transaction predictor** scenario adds a pretrained lightweight
+logistic temporal link model for Ethereum/Bytom, with fixed held-out queries and
+chronological validation. See [learned-transactions.md](docs/learned-transactions.md).
+It is not a neural TGN or a fraud detector; no model training runs in web requests.

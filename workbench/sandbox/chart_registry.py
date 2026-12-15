@@ -68,7 +68,7 @@ INVENTORY = [
          requires='Training a Temporal Graph Network (PyTorch, torch_geometric) five times on Email-Eu-core with held-out evaluation.',
          multi_run='Yes: 5 training seeds.', display='Published reference image, clearly labelled; the RQ3 seed-stability chart below measures a different quantity on your model.',
          implementation='none (blocked)',
-         blocked='The web workbench runs only the six transparent analytical models in a bounded worker (one process, minutes at most). Training and replaying a TGN for five seeds needs PyTorch/torch_geometric and far more time than the worker budget, so this chart is not regenerated. Run `tgap run tgn` locally to reproduce it.'),
+         blocked='The web workbench runs analytical baselines and a small pretrained logistic transaction model in a bounded worker (one process, minutes at most). Training and replaying a TGN for five seeds needs PyTorch/torch_geometric and far more time than the worker budget, so this chart is not regenerated. Run `tgap run tgn` locally to reproduce it.'),
     dict(id='local_graph', paper='Fig. 6', paper_figure='fig4_local_graph', group='local', renderer='network', kind='dynamic',
          caption='Controlled local graph demonstration: the highlighted elements are those involved in the concrete graph change used to instantiate a concept-level counterfactual.',
          source='Paper §9.1; realdata.make_publication.figure4LocalGraph', question='Which concrete edges realize the concept change?',
@@ -177,7 +177,7 @@ INVENTORY = [
          axes='Table of measured vs analytical impact and relative error.',
          requires='The synthetic known-truth model suite (pure Bridge Width, pure Centralization, weighted 2*BW + 3*C) with analytical expectations.',
          multi_run='Yes.', display='Documented limitation.', implementation='none (blocked)',
-         blocked='The workbench models are the six real-data analytical variants (Table 4), not the known-truth suite, and no analytical expectation is defined for an arbitrary dataset. Run `tgap run paper` locally for RQ1. Your persistence-model runs on synthetic data can still be checked by hand: a present-only Bridge Width model\'s impact equals its baseline bridge count when bridges are constant over time.'),
+         blocked='The workbench offers analytical variants (Table 4) and an optional pretrained logistic transaction model. These are not the known-truth suite, and no analytical expectation is defined for an arbitrary dataset. Run `tgap run paper` locally for RQ1. Your persistence-model runs on synthetic data can still be checked by hand: a present-only Bridge Width model\'s impact equals its baseline bridge count when bridges are constant over time.'),
 ]
 
 for _item in INVENTORY:

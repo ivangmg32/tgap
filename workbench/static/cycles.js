@@ -59,6 +59,7 @@ function renderCycleResearch(result=state.result,host=$('result-body'),options={
    const saved=state.result;state.result=r;
    try{host.querySelector('#'+id).innerHTML=cycleBars(chart.title,chart.rows,select.value);}finally{state.result=saved;}
  });
+ if(!options.prefix&&r.learned_model){const section=document.createElement('section');host.append(section);renderTransactionModel(r,section);wireFigureDownloads(section,options.job||state.job,options.onMode||rerunFigureMode);}
  } finally {state.result=previous;}
 }
 

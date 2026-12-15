@@ -26,7 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, ConfigDict
 import psutil
 
-from sandbox.engine import catalogue, generated_program, SYNTHETIC, MODELS, TRANSFORMS
+from sandbox.engine import catalogue, generated_program, SYNTHETIC, MODELS, TRANSFORMS, LEARNED_MODELS, supported_models
 
 HOME = Path(os.environ.get('TGAP_SANDBOX_HOME',Path(__file__).resolve().parents[1])).resolve()
 HOME.mkdir(parents=True,exist_ok=True)
@@ -219,7 +219,7 @@ class Experiment(BaseModel):
 
 def validate_spec(spec):
     available = {d['id'] for d in catalogue(DATA)['datasets']}
-    if spec.dataset not in available or spec.model not in MODELS or any(t not in TRANSFORMS for t in spec.transformations):
+    if spec.dataset not in available or spec.model not in supported_models(spec.dataset) or any(t not in TRANSFORMS for t in spec.transformations):
         raise HTTPException(422,'Choose a listed dataset, model, and transformations.')
     if len(set(spec.transformations)) != len(spec.transformations):
         raise HTTPException(422,'Choose each transformation once.')
@@ -405,6 +405,8 @@ def application_history(request: Request):
 def application_experiment(spec: Experiment,request: Request):
     identity = session(request)
     SECURITY.rate('experiment:'+identity['username'],30,3600)
+    if spec.model in LEARNED_MODELS:
+        raise HTTPException(422,'Use User Study or Laboratory for the pretrained transaction model and its fixed held-out forecast origin.')
     if spec.custom_code.strip():
         raise HTTPException(422,'Application charts use the listed built-in concepts.')
     return admit_job(identity,validate_spec(spec),'applications')
@@ -769,7 +771,7 @@ def scenarios():
 class GuidedSweep(BaseModel):
     model_config = ConfigDict(extra='forbid')
     deltas: list[float] = Field(default=list(GUIDED.PAPER_DELTAS),min_length=1,max_length=5)
-    models: list[str] = Field(default=list(MODELS),min_length=1,max_length=6)
+    models: list[str] = Field(default=list(MODELS),min_length=1,max_length=7)
     concepts: list[str] = Field(default=list(TRANSFORMS),max_length=8)
     repeats: int = Field(default=2,ge=0,le=GUIDED.MAX_REPEATS)
     variation: Literal['transformation','graph'] = 'transformation'
@@ -801,7 +803,7 @@ def validate_guided(form):
     spec = form.model_dump()
     profile = guided_profile(spec['dataset'],spec['seed'])
     problems = []
-    if spec['model'] not in MODELS:
+    if spec['model'] not in supported_models(spec['dataset']):
         problems.append('Choose one of the listed models.')
     custom = bool(spec['custom_code'].strip())
     if spec['concept']=='custom':
@@ -812,7 +814,7 @@ def validate_guided(form):
     elif custom:
         problems.append('Custom code is only used when the selected concept is "custom". Clear the editor or select the custom concept.')
     sweep = spec['sweep']
-    if any(m not in MODELS for m in sweep['models']) or any(c not in TRANSFORMS for c in sweep['concepts']):
+    if any(m not in supported_models(spec['dataset']) for m in sweep['models']) or any(c not in TRANSFORMS for c in sweep['concepts']):
         problems.append('Comparison models and concepts must come from the lists.')
     if len(set(sweep['models']))!=len(sweep['models']) or len(set(sweep['concepts']))!=len(sweep['concepts']):
         problems.append('Choose each comparison model and concept once.')
@@ -827,6 +829,8 @@ def validate_guided(form):
             problems.append('Graph-size repeats need a synthetic dataset; real fixtures have a fixed node set.')
     if any(size not in GUIDED.SIZE_CHOICES for size in sweep['sizes']):
         problems.append(f'Graph sizes must be chosen from {list(GUIDED.SIZE_CHOICES)} nodes per community.')
+    if (spec['model'] in LEARNED_MODELS or any(m in LEARNED_MODELS for m in sweep['models'])) and spec.get('target_snapshot') not in (None,profile['snapshots']-1):
+        problems.append('The pretrained transaction model uses the latest target with a fixed held-out forecast origin.')
     if custom:
         from sandbox.restricted import Interpreter,CodeError
         try:
@@ -875,6 +879,7 @@ def guided_catalogue(request: Request):
 
 
 class GuidedPreview(BaseModel):
+    transaction_history: bool = False
     model_config = ConfigDict(extra='forbid')
     graph_mode: Literal['auto','directed','undirected'] = 'auto'
     cycle_max_length: int = Field(default=4,ge=3,le=6)

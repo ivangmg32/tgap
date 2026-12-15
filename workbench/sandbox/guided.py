@@ -17,7 +17,7 @@ import time
 from pathlib import Path
 
 from sandbox.engine import (MODELS, SYNTHETIC, TRANSFORMS, build, execute,
-                            load_core, validity_gate, world)
+                            load_core, validity_gate, world, ALL_MODELS, LEARNED_MODELS, supported_models, transaction_model)
 
 GUIDED_VERSION = '1.0.0'
 PAPER_DELTAS = (0.1, 0.25, 0.5)          # realdata.run_real_data.DELTAS
@@ -83,6 +83,9 @@ MODEL_INFO = {
         unit='coefficient 0..1', reads='full history', operator='trend extrapolation', metric='Clustering'),
 }
 
+MODEL_INFO['transaction_light']=dict(output='Mean score for a fixed set of held-out next-week transfers; not a calibrated fraud probability.',
+    unit='sampled link score 0..1',reads='observed events before the frozen forecast origin',operator='pretrained logistic regression',metric='future transaction links')
+
 
 def stable_hash(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
@@ -124,9 +127,9 @@ def model_catalogue():
     from sandbox.registry import MODELS as REG
     # Display name from the central registry; the technical name is kept alongside.
     out = []
-    for k, (n, d) in MODELS.items():
+    for k, (n, d) in ALL_MODELS.items():
         reg = REG.get(k, {})
-        out.append({**dict(id=k, description=d), **MODEL_INFO[k], 'name': reg.get('name', n), 'technical': n,
+        out.append({**dict(id=k, description=d,learned=k in LEARNED_MODELS,datasets=['ethereum_bytom'] if k in LEARNED_MODELS else None), **MODEL_INFO[k], 'name': reg.get('name', n), 'technical': n,
                     **{f: reg[f] for f in ('reads', 'calculates', 'output') if f in reg}})
     return out
 
@@ -149,9 +152,9 @@ def dataset_profile(dataset, core, data_root, seed=42):
                 meta={k: meta[k] for k in keep if k in meta},
                 preprocessing={k: pre[k] for k in ('projection', 'node_selection', 'selection_period', 'evaluation_period',
                                                    'time_unit', 'future_information_used_for_node_selection') if k in pre},
-                # Every built-in model and concept runs on every dataset; whether a
-                # particular request is feasible is decided by the validity gate.
-                models=list(MODELS), concepts=list(TRANSFORMS),
+                # Analytical models support all fixtures; the pretrained option
+                # is dataset-specific. Request feasibility is gated separately.
+                models=supported_models(dataset), concepts=list(TRANSFORMS),
                 min_target_snapshot=1, constraints=dataset_constraints(dataset, family, edges, sizes))
 
 
@@ -179,7 +182,7 @@ def preview(spec, core, data_root):
     original concept values. Cheap, deterministic, no transformation."""
     graphs, comm, labels, meta = world(spec, core, data_root)
     outputs = []
-    for key in MODELS:
+    for key in supported_models(spec['dataset']):
         model, _ = build(dict(spec, model=key, transformations=[], custom_code=''), core, comm)
         outputs.append(dict(model=key, prediction=clean(float(model.predict(graphs)))))
     _, transforms = build(dict(spec, model='persistence_bridge', transformations=list(TRANSFORMS), custom_code=''), core, comm)
@@ -328,6 +331,8 @@ def execute_guided(spec, root, data_root, progress=None):
     for key in ('graph_mode','cycle_max_length','cycle_max_span','cycle_window_days','cycle_stride_days','amount_strategy'):
         if key in spec: main_spec[key]=spec[key]
 
+    if spec['model'] in LEARNED_MODELS or any(k in LEARNED_MODELS for k in sweep['models']):main_spec['transaction_history']=True
+
     progress('validate', 'Loading the dataset and checking the configuration')
     graphs, comm, labels, meta = world(main_spec, core, data_root)
     if len(graphs) < 2:
@@ -335,6 +340,7 @@ def execute_guided(spec, root, data_root, progress=None):
 
     main = stage('main', 'Running the selected explanation (both directions) and local measurements',
                  lambda: execute(main_spec, root, data_root), required=True)
+    if main_spec.get('transaction_history') and 'learned_model' not in main:main['learned_model']=transaction_model(main_spec).report()
     selected_name = main['rows'][0]['concept'] if spec['concept'] != 'custom' else [r['concept'] for r in main['rows']][-1]
     primary = next(r for r in main['rows'] if r['concept'] == selected_name and r['direction'] == spec['direction'])
 
@@ -572,7 +578,7 @@ def provenance(spec, root, data_root, main):
         path = Path(__file__).with_name(name)
         if path.exists():
             sources[name] = hashlib.sha256(path.read_bytes()).hexdigest()
-    for name in ('guided.js','cycles.js','figures.js','live-figures.js','network-explorer.js','relationships.js','style.css'):
+    for name in ('guided.js','cycles.js','transaction-model.js','figures.js','live-figures.js','network-explorer.js','relationships.js','style.css'):
         path=Path(__file__).resolve().parents[1]/'static'/name
         if path.exists():sources['static/'+name]=hashlib.sha256(path.read_bytes()).hexdigest()
     core_hash = hashlib.sha256()

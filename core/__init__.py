@@ -112,3 +112,5 @@ from .Diagnostics import (
 )
 from .Cycles import (CycleTransformation, ProjectionCycleTransformation,
                      SequentialCycleTransformation, WindowCycleTransformation)
+
+from .TransactionPredictor import TransactionPredictor
