@@ -2,7 +2,7 @@
 const $ = id => document.getElementById(id);
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const state = {user:null, catalogue:null, result:null, job:null, resultTab:'figures', busy:false, study:null};
-const labels = {applications:'تحلیل کاربردی',guided:'TGAP Guided User Study','intro-video':'Introduction video',compare:'User study — part 2: TGAP vs CoDy',laboratory:'Laboratory',examples:'Example library',guide:'Start here ? Tutorial & overview',study:'Guided study',docs:'Documentation',researcher:'Researcher',publication:'Paper figures'};
+const labels = {applications:'Application analysis',guided:'TGAP Guided User Study','intro-video':'Introduction video',compare:'User study — part 2: TGAP vs CoDy',laboratory:'Laboratory',examples:'Example library',guide:'Start here ? Tutorial & overview',study:'Guided study',docs:'Documentation',researcher:'Researcher',publication:'Paper figures'};
 const colors = ['#345f92','#4b9290','#ba8a55','#927ba3'];
 function number(value,sign=false){if(value===null||value===undefined)return '—';if(value===0)return '0';const formatted = Math.abs(value)<.001||Math.abs(value)>=10000?Math.abs(value).toExponential(2):Math.abs(value).toLocaleString('en',{maximumFractionDigits:4});return (value<0?'−':sign?'+':'')+formatted;}
 function toast(message){$('toast').textContent=message;$('toast').hidden=false;clearTimeout(toast.timer);toast.timer=setTimeout(()=>$('toast').hidden=true,4500);}
