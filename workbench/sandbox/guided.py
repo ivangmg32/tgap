@@ -60,6 +60,13 @@ CONCEPTS = {
         controls='Requested relative change and direction.'),
 }
 
+for key in ('cycle_projection','cycle_sequential','cycle_window'):
+    CONCEPTS[key]=dict(kind='temporal' if key!='cycle_projection' else 'structural',
+        represents=TRANSFORMS[key][1],changes='Adds cycle-closing transfers or removes cycle edges with a bounded deterministic search.',
+        fixed='Node sets and snapshot count. Edge count and amounts may change.',
+        constraints='Simple cycles up to length four by default. Truncated counts are excluded; saturated interventions report no_property_change.',
+        controls='Relative cyclicity request and direction; cycle settings are editable in the User Study Dataset step.')
+
 # What each model's output number means (core.TemporalGraphModel docstrings).
 MODEL_INFO = {
     'persistence_bridge': dict(output='Bridge Width (number of cross-community edges) in the target snapshot.',
@@ -100,7 +107,8 @@ def clean(value):
 def concept_catalogue(core):
     classes = {'bridge_width': core.BridgeWidthTransformation, 'centralization': core.CentralizationTransformation,
                'density': core.DensityTransformation, 'bridge_trend': core.BridgeTrendTransformation,
-               'churn': core.ChurnTransformation}
+               'churn': core.ChurnTransformation,'cycle_projection':core.ProjectionCycleTransformation,
+               'cycle_sequential':core.SequentialCycleTransformation,'cycle_window':core.WindowCycleTransformation}
     out = []
     for key, (name, description) in TRANSFORMS.items():
         cls = classes[key]
@@ -149,6 +157,10 @@ def dataset_profile(dataset, core, data_root, seed=42):
 
 def dataset_constraints(dataset, family, edges, sizes):
     notes = []
+    if dataset == 'ethereum_bytom':
+        return ['Observed directed transfers with repeated events and raw amounts retained.',
+                'All accounts retained; communities use the first window only; there are no manipulation labels.',
+                'Choose graph direction and cycle settings in the User Study dataset step; cycle results appear in this study report.']
     if family == 'real':
         notes.append('Actor set and communities are frozen from the first 20% of the time span; the remaining period is evaluated (leakage-safe preprocessing).')
         notes.append('Edge weights, signs and directions are not used by the TGAP metrics; edges are undirected and collapsed within a snapshot.')
@@ -221,6 +233,7 @@ class ExactCohesion:
     def measure(self, graph):
         import networkx as nx
         import numpy as np
+        if graph.is_directed(): graph=graph.to_undirected()
         if graph.number_of_nodes() < 2 or not nx.is_connected(graph):
             return 0.0
         laplacian = nx.laplacian_matrix(graph, nodelist=sorted(graph.nodes())).toarray().astype(float)
@@ -298,6 +311,9 @@ def execute_guided(spec, root, data_root, progress=None):
     main_spec = dict(dataset=spec['dataset'], model=spec['model'], transformations=concept_ids, delta=spec['delta'],
                      seed=spec['seed'], custom_code=spec.get('custom_code', '') if custom else '',
                      target_snapshot=spec.get('target_snapshot'))
+
+    for key in ('graph_mode','cycle_max_length','cycle_max_span','cycle_window_days','cycle_stride_days','amount_strategy'):
+        if key in spec: main_spec[key]=spec[key]
 
     progress('validate', 'Loading the dataset and checking the configuration')
     graphs, comm, labels, meta = world(main_spec, core, data_root)
@@ -504,7 +520,7 @@ def execute_guided(spec, root, data_root, progress=None):
             diff = core.graphDifference(a, b)
             snaps.append(dict(label=labels[i], edges=[list(e) for e in a.edges()],
                               added=[list(e) for e in diff['added']], removed=[list(e) for e in diff['removed']]))
-        view = dict(direction=spec['direction'], nodes=[dict(id=n, label=str(union.nodes[n].get('label', union.nodes[n].get('name', n))), community=comm.communityOf(n), x=float(positions[n][0]),
+        view = dict(directed=graphs[-1].is_directed(), direction=spec['direction'], nodes=[dict(id=n, label=str(union.nodes[n].get('label', union.nodes[n].get('name', n))), community=comm.communityOf(n), x=float(positions[n][0]),
                     y=float(positions[n][1])) for n in union.nodes()], snapshots=snaps,
                     community_labels=list(getattr(comm, 'labels', None) or [f'Community {i+1}' for i in range(len(comm))]))
         return dict(directions=out, view=view)

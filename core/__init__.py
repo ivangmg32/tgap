@@ -110,3 +110,5 @@ from .Diagnostics import (
     formatLeakageReport,
     panelValue,
 )
+from .Cycles import (CycleTransformation, ProjectionCycleTransformation,
+                     SequentialCycleTransformation, WindowCycleTransformation)

@@ -36,7 +36,11 @@ class InstallationTests(unittest.TestCase):
                                  (source / 'sandbox' / filename).read_bytes(), filename)
             self.assertIn('Pillow', (target / 'requirements.txt').read_text())
             self.assertEqual(len(list((target / 'publication').glob('*.png'))),12)
-            self.assertEqual(len(list((target / 'data/datasets').glob('*.json'))), 8)
+            self.assertEqual({p.name for p in (target / 'data/datasets').glob('*.json')},
+                             {p.name for p in (source / 'fixtures').glob('*.json')})
+            self.assertTrue((target / 'data/datasets/ethereum_bytom.json').is_file())
+            self.assertEqual((target / 'static/cycles.js').read_bytes(), (source / 'static/cycles.js').read_bytes())
+            self.assertEqual((target / 'sandbox/cycle_analysis.py').read_bytes(), (source / 'sandbox/cycle_analysis.py').read_bytes())
             for filename in ('users.txt', 'config.json', 'data/laboratory.sqlite3'):
                 self.assertFalse((target / filename).exists())
             for source in (target / 'sandbox').glob('*.py'):

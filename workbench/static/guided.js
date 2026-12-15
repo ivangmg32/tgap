@@ -64,7 +64,8 @@ function gNormalized(config) {
   c.sweep.deltas = [...c.sweep.deltas].sort((a, b) => a - b);
   c.sweep.models = [...c.sweep.models].sort();
   c.sweep.concepts = [...c.sweep.concepts].sort();
-  return JSON.stringify(c);
+  const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+  return JSON.stringify(canonical(c));
 }
 function gResultMatchesConfig() {
   if (!G.result || !G.config) return true;
@@ -75,7 +76,7 @@ function gResultMatchesConfig() {
 function gDefaults() {
   const d = G.cat.defaults;
   return {dataset: 'stable', model: 'persistence_bridge', concept: 'bridge_width', direction: d.direction, delta: d.delta, seed: d.seed,
-    target_snapshot: null, custom_code: '', sweep: JSON.parse(JSON.stringify(d.sweep)), scenario: null};
+    graph_mode:'auto',cycle_max_length:4,cycle_max_span:86400,cycle_window_days:60,cycle_stride_days:30,amount_strategy:'global_mean',target_snapshot: null, custom_code: '', sweep: JSON.parse(JSON.stringify(d.sweep)), scenario: null};
 }
 function gDataset() { return G.cat.datasets.find(d => d.id === G.config.dataset); }
 
@@ -410,6 +411,7 @@ function gResultsHtml() {
         return items.length ? `<details class="g-group" id="g-group-${gr.id}"><summary><span class="g-group-icon">${gIcon(G_GROUP_ICON[gr.id], 20)}</span><span><b>${esc(gr.title)}</b><small>${esc(gr.description)} · ${items.length} chart${items.length > 1 ? 's' : ''}</small></span></summary>${items.map(gChartCard).join('')}</details>` : '';
       }).join('')}
     </section>
+    ${r.cycle_analysis?'<section class="g-section" id="g-sec-cycles"><h3>Directed and temporal cycle research</h3><div id="g-cycle-results"></div></section>':''}
     <section class="g-section" id="g-sec-ref"><h3><span class="g-sec-letter">C</span> Static figures and published references</h3>
       ${intro('Illustrations and published results that cannot be recomputed in the browser. Anything framed in a dashed gold border is <b>from the paper, not from your run</b>.')}
       ${g.charts.filter(c => c.group === 'reference').map(gChartCard).join('')}
@@ -462,7 +464,7 @@ function gChartCard(chart) {
     <div class="g-chart-body">
     ${chart.subtitle && chart.provenance !== 'published' ? `<p class="g-subtitle">${esc(chart.subtitle)}</p>` : ''}
     <div class="g-chart-tags">${metric ? `<span class="tag" title="${esc(metric.definition)}">Measured: ${esc(metric.name)}</span>` : ''}<span class="tag g-paper-tag">${gIcon('book', 12)} ${esc(chart.paper)}</span>
-      ${hasGraphic ? `<span class="figure-downloads"><button type="button" class="text-button" data-g-svg="${id}">SVG</button><button type="button" class="text-button" data-g-png="${id}">PNG</button></span>` : ''}</div>
+      ${hasGraphic ? `<span class="figure-downloads"><label>Graph mode <select data-g-graphmode><option value="">Graph mode…</option><option value="directed">Directed</option><option value="undirected">Undirected</option></select></label><button type="button" class="text-button" data-g-svg="${id}">SVG</button><button type="button" class="text-button" data-g-png="${id}">PNG</button></span>` : ''}</div>
     ${chart.scope ? `<p class="g-scope">${gIcon('info', 14)}<span>${esc(chart.scope)}</span></p>` : ''}
     ${chart.deviation ? `<p class="g-deviation">${gIcon('alert', 14)}<span><b>Different from the paper:</b> ${esc(chart.deviation)}</span></p>` : ''}
     ${!usable ? `<p class="g-status-note">${esc(chart.status_label || chart.status)}: ${esc(chart.explanation.observations)}</p>` : ''}
@@ -529,13 +531,19 @@ function gDatasetCard(d) {
 
 function gDatasetHtml() {
   const groups = [['synthetic', 'Controlled synthetic ecosystems', 'Generated from the seed with known structure, so expected model responses can be checked.'],
-    ['real', 'Real temporal datasets', 'Prepared with the paper\'s leakage-safe preprocessing. Decentraland and Email-Eu-core are the paper\'s two case studies.']];
+    ['real', 'Real temporal datasets', 'Bundled temporal observations; inspect each dataset\'s preprocessing. Decentraland and Email-Eu-core are the original paper\'s two case studies.']];
   return `${gHero('dataset')}${gTip('<b>Not sure?</b> Start with <b>Stable ecosystem</b>: it is small, fast and has known structure, so you can check that TGAP reports what you expect. The paper\'s real case studies are <b>Decentraland</b> and <b>Email-Eu-core</b>.')}
     <p class="g-lead">All metadata below is computed from the bundled data or generator. Later steps only offer options the selected dataset supports.</p>
     ${gHelp('What makes datasets different?', '<p>Synthetic datasets have known structure (for example, a bridge that decays over time), which makes it possible to check whether TGAP reports what the model definition predicts. Real datasets show how TGAP behaves on observed interactions but have no explanation ground truth. Sparse snapshots make some requests infeasible.</p>')}
     ${groups.map(([family, title, note]) => `<h3 class="g-sub">${title}</h3><p class="field-help">${note}</p>
       <div class="g-card-grid">${G.cat.datasets.filter(d => d.family === family).map(gDatasetCard).join('')}</div>`).join('')}
-    ${gNav(0, 2)}`;
+    <fieldset><legend>Graph interpretation and cycle settings</legend>
+<label>Graph mode <select id="g-graph-mode">${['auto','directed','undirected'].map(v=>`<option value="${v}" ${G.config.graph_mode===v?'selected':''}>${v==='auto'?'Dataset default':v}</option>`).join('')}</select></label>
+<div class="g-row"><label>Maximum cycle length<input id="g-cycle-length" type="number" min="3" max="6" value="${G.config.cycle_max_length}"></label><label>Sequential duration (seconds)<input id="g-cycle-span" type="number" min="1" max="31536000" value="${G.config.cycle_max_span}"></label></div>
+<div class="g-row"><label>Sliding window (days)<input id="g-cycle-window" type="number" min="1" max="365" value="${G.config.cycle_window_days}"></label><label>Stride (days)<input id="g-cycle-stride" type="number" min="1" max="365" value="${G.config.cycle_stride_days}"></label></div>
+<label>Added transfer amount<select id="g-cycle-amount">${['global_mean','neighbor_mean','existing_cycle'].map(v=>`<option value="${v}" ${G.config.amount_strategy===v?'selected':''}>${v.replaceAll('_',' ')}</option>`).join('')}</select></label>
+<p class="field-help">Observed directions are preserved for Ethereum / Bytom. Directed mode on legacy undirected fixtures assigns a deterministic orientation. Results and downloads stay in User Study.</p></fieldset>
+${gNav(0, 2)}`;
 }
 
 function gModelHtml() {
@@ -605,6 +613,7 @@ function gReviewHtml() {
     <p class="g-lead">Check every setting. The experiment runs on the server with the research library; nothing is simulated in the browser.</p>
     <table class="g-review"><tbody>
       <tr><th>Dataset</th><td>${esc(ds.name)} · ${ds.nodes} nodes · ${ds.snapshots} snapshots</td><td>${edit(1)}</td></tr>
+      <tr><th>Graph mode</th><td>${esc(c.graph_mode||'auto')}</td><td>${edit(1)}</td></tr>
       <tr><th>Model</th><td>${esc(model.name)} — ${esc(model.output)}</td><td>${edit(2)}</td></tr>
       <tr><th>Target</th><td>Snapshot ${target + 1} (${esc(ds.snapshot_labels[target])}); uses snapshots 1–${target + 1}</td><td>${edit(2)}</td></tr>
       <tr><th>Original prediction</th><td>${original === null || original === undefined ? '—' : `<b>${esc(number(original))}</b> ${esc(model.unit)}`}</td><td></td></tr>
@@ -652,6 +661,7 @@ function gWire(step) {
     if ($('g-clear-scenario')) $('g-clear-scenario').onclick = () => { G.scenario = null; G.locked = []; G.config = gDefaults(); gLoadPreview(); gRender(); };
   }
   if (step === 'dataset') {
+    for(const [id,key,numeric] of [['g-graph-mode','graph_mode',false],['g-cycle-length','cycle_max_length',true],['g-cycle-span','cycle_max_span',true],['g-cycle-window','cycle_window_days',true],['g-cycle-stride','cycle_stride_days',true],['g-cycle-amount','amount_strategy',false]]){const el=$(id);if(el)el.onchange=()=>{c[key]=numeric?Number(el.value):el.value;G.feasibility=null;gLoadPreview();};}
     document.querySelectorAll('[name=g-dataset]').forEach(input => input.onchange = () => {
       c.dataset = input.value; c.target_snapshot = null;
       const ds = gDataset();
@@ -732,12 +742,13 @@ function gApplyScenario(id) {
   toast('Scenario loaded. Review each step before running.');
 }
 
+function gCycleSettings(c){return Object.fromEntries(['graph_mode','cycle_max_length','cycle_max_span','cycle_window_days','cycle_stride_days','amount_strategy'].map(k=>[k,c[k]]).filter(([,v])=>v!==undefined));}
 async function gLoadPreview() {
   const c = G.config;
-  const key = JSON.stringify([c.dataset, c.seed, c.target_snapshot]);
+  const key = JSON.stringify([c.dataset,c.seed,c.target_snapshot,gCycleSettings(c)]);
   G.preview = {loading: true, key};
   try {
-    const data = await api('/guided/preview', {method: 'POST', body: JSON.stringify({dataset: c.dataset, seed: c.seed, target_snapshot: c.target_snapshot})});
+    const data = await api('/guided/preview', {method: 'POST', body: JSON.stringify({dataset:c.dataset,seed:c.seed,target_snapshot:c.target_snapshot,...gCycleSettings(c)})});
     if (G.preview.key !== key) return;
     G.preview = data; G.preview.key = key;
   } catch (error) {
@@ -749,10 +760,10 @@ async function gLoadPreview() {
 async function gCheckFeasibility() {
   const c = G.config;
   if (c.concept === 'custom') { G.feasibility = null; return; }
-  const key = JSON.stringify([c.dataset, c.seed, c.target_snapshot, c.concept, c.delta]);
+  const key = JSON.stringify([c.dataset,c.seed,c.target_snapshot,c.concept,c.delta,gCycleSettings(c)]);
   G.feasibility = {loading: true, key};
   try {
-    const data = await api('/guided/feasibility', {method: 'POST', body: JSON.stringify({dataset: c.dataset, seed: c.seed, target_snapshot: c.target_snapshot, concept: c.concept, delta: c.delta})});
+    const data = await api('/guided/feasibility', {method: 'POST', body: JSON.stringify({dataset:c.dataset,seed:c.seed,target_snapshot:c.target_snapshot,concept:c.concept,delta:c.delta,...gCycleSettings(c)})});
     if (G.feasibility.key !== key) return;
     G.feasibility = {...data, key};
   } catch (error) {
@@ -886,7 +897,19 @@ function gImageZip(files) {
   return new Blob([...chunks,...entries,end],{type:'application/zip'});
 }
 
+function gRerunGraphMode(mode){
+  if(G.running)return;
+  // Compare modes on the saved run, including its seed, target and sweep.
+  const original=JSON.parse(JSON.stringify(G.result.guided.spec));
+  delete original.transformations;
+  G.config={...gDefaults(),...original,graph_mode:mode};
+  G.scenario=G.config.scenario||null;
+  G.locked=G.cat.scenarios.find(s=>s.id===G.scenario)?.locked||[];
+  G.step=4;gRun();
+}
 function gWireResults() {
+  if(G.result.cycle_analysis&&$('g-cycle-results'))renderCycleResearch(G.result,$('g-cycle-results'),{prefix:'g-',job:G.job,onMode:gRerunGraphMode});
+  document.querySelectorAll('[data-g-graphmode]').forEach(select=>select.onchange=()=>{if(select.value){gRerunGraphMode(select.value);}});
   document.querySelectorAll('[data-g-jump]').forEach(a => a.onclick = e => { e.preventDefault(); $(a.dataset.gJump)?.scrollIntoView({behavior: 'smooth', block: 'start'}); });
   gEvent('results_viewed', 'results', {job_id: G.job});
   document.querySelectorAll('[data-g-svg]').forEach(b => b.onclick = () => {
@@ -953,6 +976,7 @@ function gReportHtml() {
       ${published ? `<p><i>The paper's original ${esc(chart.paper)} is shown next to this chart in the app as a reference; it is not part of this run.</i></p>` : ''}
       <dl>${G_PARTS.map(([k, label]) => `<dt>${label}</dt><dd>${esc(chart.explanation[k])}</dd>`).join('')}</dl><p class="axes">${esc(chart.axes)}</p></section>`;
   }).join('');
+  const cycleReport=$('g-cycle-results')?.cloneNode(true);if(cycleReport)cycleReport.querySelectorAll('button,.figure-downloads').forEach(el=>el.remove());
   const summary = document.querySelector('#g-report .g-stats')?.outerHTML || '';
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>TGAP guided experiment ${esc(G.job.slice(0, 8))}</title>
     <style>body{font-family:Arial,sans-serif;max-width:960px;margin:24px auto;color:#18283e;line-height:1.5;padding:0 16px}svg{max-width:100%;height:auto;border:1px solid #e3e8ee}section{page-break-inside:avoid;margin:28px 0}dt{font-weight:bold;margin-top:6px}dd{margin:0 0 4px 0}.g-stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}.g-stat{border:1px solid #e3e8ee;padding:8px;border-radius:6px}.g-stat span{display:block}.stat-label{font-size:12px;color:#566b82}table{border-collapse:collapse}td,th{border:1px solid #e3e8ee;padding:4px 8px;text-align:left;vertical-align:top}.axes{font-size:13px;color:#566b82}.conclusion{background:#eef6f4;padding:12px;border-left:3px solid #398b7b}</style></head><body>
@@ -960,7 +984,7 @@ function gReportHtml() {
     <h2>Status</h2><p>${esc(g.experiment_status.label)}${g.experiment_status.partial ? ' (partial: ' + esc(g.experiment_status.failed_stages.join(', ')) + ')' : ''}</p>
     <h2>Summary</h2>${summary}
     <h2>Configuration and provenance</h2><table>${gProvenanceRows(g).map(([k, v]) => `<tr><th>${esc(k)}</th><td>${v}</td></tr>`).join('')}</table>
-    <h2>Charts and explanations</h2>${cards}
+    <h2>Charts and explanations</h2>${cards}${cycleReport?'<h2>Cycle research</h2>'+cycleReport.innerHTML:''}
     <h2>Overall Experiment Conclusion</h2><p class="conclusion">${esc(g.conclusion)}</p>
     <h2>Limitations</h2><ul><li>Results describe model sensitivity to controlled graph changes, not real-world causal effects.</li><li>Invalid rows are excluded and never treated as zero.</li>${g.charts.filter(c => !['ok', 'partial'].includes(c.status)).map(c => `<li>${esc(c.title)}: ${esc(c.status.replaceAll('_', ' '))}${c.scope ? ' — ' + esc(c.scope) : ''}${c.blocked ? ' — ' + esc(c.blocked) : ''}</li>`).join('')}</ul>
     </body></html>`;

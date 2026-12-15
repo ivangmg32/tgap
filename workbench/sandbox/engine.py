@@ -28,6 +28,9 @@ class CustomTransformation(TemporalGraphTransformation):
 '''
 
 TRANSFORMS = {
+    'cycle_projection': ('Projection Cycles', 'Simple loops in the aggregated graph; directions respected.'),
+    'cycle_sequential': ('Sequential Cycles', 'Loops with strictly increasing observed event times within the selected duration.'),
+    'cycle_window': ('Window Cycles', 'Mean normalized simple-cycle count across time windows.'),
     'bridge_width': ('Bridge Width', 'Reroute ties between communities while keeping the edge budget.'),
     'centralization': ('Centralization', 'Move ties toward or away from the most connected actors.'),
     'density': ('Density', 'Change the number of ties inside communities.'),
@@ -50,6 +53,8 @@ SYNTHETIC = {
     'three_communities': ('Three communities', 'Explore a network with three separate community boundaries.'),
 }
 EXAMPLES = [
+    dict(id='ethereum-cycles', title='Directed transaction cycles', subtitle='Compare causal, aggregated and window cycles in the supplied transaction network.', minutes=5,
+         dataset='ethereum_bytom', model='trend_clustering', transformations=['cycle_projection','cycle_sequential','cycle_window'], delta=0.25, graph_mode='directed'),
     dict(id='first', title='Your first explanation', subtitle='Why does one extra bridge matter?', minutes=3,
          dataset='stable', model='persistence_bridge', transformations=['bridge_width','centralization','density'], delta=0.1),
     dict(id='history', title='Same present, different history', subtitle='See what a forecast reads that a present-only model cannot.', minutes=4,
@@ -93,10 +98,19 @@ TREND_REASONS = {'saturated':'The width-one floor distorted part of the intended
                  'no_property_change':'The trend did not change.'}
 
 
-def validity_gate(core, graphs, trans, delta, comm):
+def validity_gate(core, graphs, trans, delta, comm, changed=None):
     """The workbench's validity rule for one concept/direction: edge-count
     feasibility first, then Bridge Trend direction/saturation. Returns
     (status, reason); status 'ok' means valid for analysis."""
+    if isinstance(trans, core.CycleTransformation):
+        before = trans.report(graphs)
+        after = trans.report(changed if changed is not None else trans.transform(graphs,delta))
+        if before['truncated'] or after['truncated']:
+            return 'cycle_search_truncated', 'Bounded enumeration reached its limit; count is a lower bound.'
+        change = after['value'] - before['value']
+        if abs(change) < 1e-12: return 'no_property_change', 'No feasible cycle change found within the intervention budget.'
+        if change * delta < 0: return 'wrong_direction', 'Cycle metric moved against the request.'
+        return 'ok', None
     gate = core.edgeCountFeasibility(graphs,trans,delta,comm)
     status = 'ok' if gate['feasible'] else 'edge_count_infeasible'
     reason = gate.get('reason')
@@ -111,6 +125,33 @@ def world(spec, core, data_root):
     """Load the dataset, then keep snapshots 0..target_snapshot when the
     spec names a target (the prediction made at that time step)."""
     graphs, comm, labels, meta = _world(spec, core, data_root)
+    import networkx as nx
+    mode = spec.get('graph_mode','auto')
+    directed = graphs[0].is_directed() if mode=='auto' else mode=='directed'
+    converted=[]
+    for i,g in enumerate(graphs):
+        if directed and not g.is_directed():
+            # Synthetic/legacy undirected observations have no recoverable
+            # direction: use one deterministic orientation, never claim observed.
+            h=nx.DiGraph();h.add_nodes_from(g.nodes(data=True));h.add_edges_from(g.edges(data=True))
+            meta={**meta,'direction_provenance':'Deterministic stored-edge orientation; original directions unavailable.'}
+        elif not directed and g.is_directed():
+            h=nx.Graph();h.add_nodes_from(g.nodes(data=True))
+            for u,v,d in g.edges(data=True):
+                if h.has_edge(u,v):
+                    h[u][v]['events']=h[u][v].get('events',[])+d.get('events',[])
+                    h[u][v]['weight']=h[u][v].get('weight',0)+d.get('weight',0)
+                else:h.add_edge(u,v,**d)
+        else:h=g.copy()
+        h.graph.update(g.graph)
+        if not any(d.get('events') for _,_,d in h.edges(data=True)) and meta.get('analysis_mode')=='synthetic':
+            for u,v in h.edges():h[u][v].update(events=[[i,1]],weight=1)
+            meta={**meta,'timestamp_provenance':'Synthetic snapshot index, not observed transaction times.'}
+        converted.append(h)
+    graphs=converted
+    meta={**meta,'directed':directed,'graph_mode':mode}
+    if directed and spec.get('custom_code','').strip():
+        raise ValueError('Custom graph language currently supports undirected graphs. Select undirected mode.')
     target = spec.get('target_snapshot')
     if target is not None:
         if not 1 <= int(target) < len(graphs):
@@ -136,9 +177,10 @@ def _world(spec, core, data_root):
     item = json.loads(path.read_text(encoding='utf-8'))
     graphs = []
     for edges in item['snapshots']:
-        graph = nx.Graph()
+        graph = nx.DiGraph() if item.get('directed',False) else nx.Graph()
         graph.add_nodes_from(item['nodes'])
         graph.add_edges_from(edges)
+        if item.get('time_ranges'):graph.graph['time_range']=item['time_ranges'][len(graphs)]
         graphs.append(graph)
     return graphs, core.Partition(item['communities'],labels=item['community_labels']), item['labels'], item['meta']
 
@@ -151,8 +193,11 @@ def build(spec, core, comm):
               'persistence_centralization':core.PersistenceTemporalModel(core.DegreeCentralizationMetric()),
               'trend_clustering':core.TrendTemporalModel(core.ClusteringMetric())}
     classes = {'bridge_width':core.BridgeWidthTransformation,'centralization':core.CentralizationTransformation,
-               'density':core.DensityTransformation,'bridge_trend':core.BridgeTrendTransformation,'churn':core.ChurnTransformation}
-    transforms = [classes[k](comm,seed=spec['seed']) for k in spec['transformations']]
+               'density':core.DensityTransformation,'bridge_trend':core.BridgeTrendTransformation,'churn':core.ChurnTransformation, 'cycle_projection':core.ProjectionCycleTransformation,
+               'cycle_sequential':core.SequentialCycleTransformation,'cycle_window':core.WindowCycleTransformation}
+    transforms = [classes[k](comm,seed=spec['seed'], **(dict(max_length=spec.get('cycle_max_length',4),
+        max_span=spec.get('cycle_max_span',86400),window_seconds=spec.get('cycle_window_days',60)*86400,
+        stride_seconds=spec.get('cycle_stride_days',30)*86400,amount_strategy=spec.get('amount_strategy','global_mean')) if k.startswith('cycle_') else {})) for k in spec['transformations']]
     if spec.get('custom_code','').strip():
         from sandbox.restricted import Interpreter, CodeError
         raw = Interpreter(spec['custom_code'],core.TemporalGraphTransformation).instance
@@ -185,10 +230,19 @@ def build(spec, core, comm):
 
 
 def fingerprint(g):
-    return (tuple(sorted(g.nodes())), tuple(sorted(tuple(sorted(e)) for e in g.edges())))
+    return (tuple(sorted(g.nodes())), tuple(sorted(tuple(e) if g.is_directed() else tuple(sorted(e)) for e in g.edges())))
 
 
 def generated_program(spec):
+    if spec.get('graph_mode','auto')!='auto' or spec['dataset']=='ethereum_bytom' or any(k.startswith('cycle_') for k in spec['transformations']):
+        return ('# Run from the TGAP checkout; exact bundled fixture and settings.\n'
+                'import sys, tempfile, shutil\nfrom pathlib import Path\n'
+                'sys.path.insert(0,str(Path("workbench").resolve()))\nfrom sandbox.engine import execute\n'
+                f'spec = {spec!r}\n'
+                'with tempfile.TemporaryDirectory() as folder:\n'
+                '    data = Path(folder)\n    shutil.copytree("workbench/fixtures",data/"datasets")\n'
+                '    result = execute(spec,Path.cwd(),data)\n'
+                'print(result["rows"])\n')
     names = {'bridge_width':'BridgeWidthTransformation','centralization':'CentralizationTransformation',
              'density':'DensityTransformation','bridge_trend':'BridgeTrendTransformation','churn':'ChurnTransformation'}
     model = {'persistence_bridge':'PersistenceTemporalModel(BridgeWidthMetric(communities))',
@@ -255,7 +309,7 @@ def execute(spec, root, data_root):
     for record in detailed:
         trans = next(t for t in transforms if t.name == record['transformation'])
         delta = record['requestedDelta']
-        status, reason = validity_gate(core,graphs,trans,delta,comm)
+        status, reason = validity_gate(core,graphs,trans,delta,comm,captured[(trans.name,delta)])
         valid = status == 'ok'
         rows.append(dict(concept=trans.name,direction='increase' if delta>0 else 'decrease',
                          requested_delta=delta,achieved_delta=record['achievedDelta'] if valid else None,
@@ -288,7 +342,7 @@ def execute(spec, root, data_root):
     from sandbox.analyses import detailed_analyses
     analyses=detailed_analyses(core,graphs,comm,model,transforms,rows,captured,spec)
     result = dict(schema_version=3,spec=spec,baseline=detailed[0]['baseline'],rows=rows,trajectory=trajectory,comparisons=comparisons,analyses=analyses,
-                  graph=dict(nodes=nodes,edges=list(graphs[-1].edges()),added=difference['added'],removed=difference['removed'],
+                  graph=dict(directed=graphs[-1].is_directed(),nodes=nodes,edges=list(graphs[-1].edges()),added=difference['added'],removed=difference['removed'],
                              transformation=selected.name),meta=meta,
                   summary=dict(nodes=graphs[-1].number_of_nodes(),snapshots=len(graphs),communities=len(comm),
                                model_calls=counter.calls,figure_model_calls=analyses['model_calls'],total_model_calls=counter.calls+analyses['model_calls'],valid_rows=sum(r['valid_for_analysis'] for r in rows),
@@ -299,5 +353,8 @@ def execute(spec, root, data_root):
                          'Compare concepts only when their perturbation units and the model output scale are compatible.',
                          'Network comparisons show the last snapshot with fixed positions; history comparisons show all snapshots.',
                          'Visual comparisons are captured from the exact transformations evaluated by the explainer.'])
+    if meta.get('directed') or spec['dataset']=='ethereum_bytom' or any(k.startswith('cycle_') for k in spec['transformations']):
+        from sandbox.cycle_analysis import cycle_analysis
+        result['cycle_analysis']=cycle_analysis(core,graphs,comm,transforms,captured,rows,spec)
     result['request_hash'] = hashlib.sha256(json.dumps(spec,sort_keys=True).encode()).hexdigest()
     return result

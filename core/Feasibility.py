@@ -89,6 +89,9 @@ def bridgeWidthFeasibility(graph, communities, targetWidth, pair=None):
     intraPairs = sum(len(partition[c]) * (len(partition[c]) - 1) // 2
                      for c in payable)
 
+    if graph.is_directed():
+        crossPairs *= 2
+        intraPairs *= 2
     crossNonEdges = crossPairs - width
     intraNonEdges = intraPairs - intraEdges
 

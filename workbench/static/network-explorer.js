@@ -7,7 +7,6 @@ window.TgapNetwork = (() => {
   const models = new WeakMap(), entries = new Map();
   let serial = 0, active = null;
   const html = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  const edgeKey = e => JSON.stringify(e.map(String).sort());
   const nameOf = n => String(n.label ?? n.name ?? n.id);
   const colorOf = n => palette[((Number(n.community)||0)%palette.length+palette.length)%palette.length];
   const nodeId = id => 'n:' + String(id);
@@ -16,6 +15,7 @@ window.TgapNetwork = (() => {
 
   function modelFor(view) {
     if (models.has(view)) return models.get(view);
+    const edgeKey = e => JSON.stringify(view.directed?e.map(String):e.map(String).sort());
     const nodes = new Map(view.nodes.map(n => [String(n.id),n]));
     const keys = new Set();
     view.snapshots.forEach(s => [...s.edges,...s.added,...s.removed].forEach(e=>keys.add(edgeKey(e))));
@@ -156,7 +156,7 @@ window.TgapNetwork = (() => {
       const cy=cytoscape({container:stage.querySelector('.nx-cy'),elements:elements(side),layout:{name:'preset',fit:false},minZoom:.04,maxZoom:18,pixelRatio:dense?1:Math.min(devicePixelRatio||1,2),boxSelectionEnabled:false,textureOnViewport:dense,autoungrabify:true,selectionType:'single',desktopTapThreshold:8,touchTapThreshold:12,hideEdgesOnViewport:false,style:[
         {selector:'node',style:{'background-color':'data(color)','width':dense?7:10,'height':dense?7:10,'border-width':1.5,'border-color':'#ffffff','overlay-opacity':0,'label':'','z-index':3}},
         {selector:'node.touched',style:{'border-width':3,'border-color':'#466d96','width':dense?10:14,'height':dense?10:14}},
-        {selector:'edge',style:{'width':dense?.65:1.1,'line-color':colors.unchanged,'opacity':dense?.28:.55,'curve-style':'haystack','haystack-radius':0,'overlay-opacity':0,'label':'','z-index':1}},
+        {selector:'edge',style:{'width':dense?.65:1.1,'line-color':colors.unchanged,'opacity':dense?.28:.55,'curve-style':m.view.directed?'bezier':'haystack','target-arrow-shape':m.view.directed?'triangle':'none','target-arrow-color':colors.unchanged,'haystack-radius':0,'overlay-opacity':0,'label':'','z-index':1}},
         {selector:'edge.added',style:{'line-color':colors.added,'width':3,'opacity':1,'z-index':6,'curve-style':'straight'}},
         {selector:'edge.removed',style:{'line-color':colors.removed,'line-style':'dashed','width':3,'opacity':1,'z-index':6,'curve-style':'straight'}},
         {selector:'edge:loop',style:{'curve-style':'bezier','loop-direction':'-45deg','loop-sweep':'60deg'}},
@@ -262,7 +262,7 @@ window.TgapNetwork = (() => {
     function detail(){
       const s=snap();
       if(state.edge){const e=s.byKey.get(state.edge);if(e){
-        $('detail').innerHTML=`${badge(e.status)}<h4>${html(e.id)}</h4><p class="nx-endpoints">${html(nodeName(m,e.u))}<span>↔</span>${html(nodeName(m,e.v))}</p><dl><dt>Before</dt><dd>${e.status==='added'?'Absent':'Present'}</dd><dt>After</dt><dd>${e.status==='removed'?'Absent':'Present'}</dd></dl><button type="button" class="secondary" data-nx="focus-selected">Locate endpoints</button>`;
+        $('detail').innerHTML=`${badge(e.status)}<h4>${html(e.id)}</h4><p class="nx-endpoints">${html(nodeName(m,e.u))}<span>${m.view.directed?'→':'↔'}</span>${html(nodeName(m,e.v))}</p><dl><dt>Before</dt><dd>${e.status==='added'?'Absent':'Present'}</dd><dt>After</dt><dd>${e.status==='removed'?'Absent':'Present'}</dd></dl><button type="button" class="secondary" data-nx="focus-selected">Locate endpoints</button>`;
       }}else if(state.node){
         const n=m.nodes.get(state.node),adj=s.adjacent.get(state.node)||[],added=adj.filter(e=>e.status==='added').length,removed=adj.filter(e=>e.status==='removed').length;
         $('detail').innerHTML=`<span class="nx-badge nx-unchanged">Node retained</span><h4>${html(nameOf(n))}</h4><p class="nx-node-id">ID ${html(state.node)} · ${html(m.view.community_labels?.[n.community]||'')}</p><dl><dt>Before degree</dt><dd>${adj.length-added}</dd><dt>After degree</dt><dd>${adj.length-removed}</dd><dt>Connections changed</dt><dd>+${added} / −${removed}</dd></dl><button type="button" class="secondary" data-nx="node-neighborhood">Explore neighbors</button>`;
@@ -273,7 +273,7 @@ window.TgapNetwork = (() => {
       $('change-position').textContent=index<0?`${s.changes.length} changes`:`Change ${index+1} / ${s.changes.length}`;
       $('prev-change').disabled=$('next-change').disabled=!s.changes.length;
       $('change-total').textContent=s.changes.length;
-      $('change-list').innerHTML=s.changes.length?s.changes.slice(0,changeLimit).map(e=>`<button type="button" class="nx-change-item ${state.edge===e.key?'is-selected':''}" data-nx-edge="${html(e.key)}"><span>${badge(e.status)}<small>${html(e.id)}</small></span><strong>${html(nodeName(m,e.u))}<span> ↔ </span>${html(nodeName(m,e.v))}</strong></button>`).join(''):'<p class="nx-quiet">No connections changed in this snapshot.</p>';
+      $('change-list').innerHTML=s.changes.length?s.changes.slice(0,changeLimit).map(e=>`<button type="button" class="nx-change-item ${state.edge===e.key?'is-selected':''}" data-nx-edge="${html(e.key)}"><span>${badge(e.status)}<small>${html(e.id)}</small></span><strong>${html(nodeName(m,e.u))}<span> ${m.view.directed?'→':'↔'} </span>${html(nodeName(m,e.v))}</strong></button>`).join(''):'<p class="nx-quiet">No connections changed in this snapshot.</p>';
       $('more-changes').hidden=s.changes.length<=changeLimit;
       root.querySelectorAll('[data-nx-edge]').forEach(b=>b.onclick=()=>selectEdge(b.dataset.nxEdge,true));
     }
@@ -372,7 +372,7 @@ window.TgapNetwork = (() => {
     const {m,state}=entry,s=m.snapshots[state.index];
     const W=2200,H=1320,pw=1060,ph=1000,top=145;
     const context=document.createElement('canvas').getContext('2d');context.font='600 13px Arial,sans-serif';
-    let svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font-family:Arial,sans-serif"><rect width="100%" height="100%" fill="#fff"/><text x="40" y="42" font-size="27" font-weight="700" fill="#203b55">Network comparison · ${html(s.label)}</text><text x="40" y="76" font-size="17" fill="#526880">Snapshot ${state.index+1}/${m.snapshots.length} · ${m.nodes.size} nodes retained · +${s.added.length} added · −${s.removed.length} removed · ${s.unchanged} unchanged</text>`;
+    let svg=`<svg xmlns="http://www.w3.org/2000/svg" width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" style="font-family:Arial,sans-serif"><defs><marker id="nx-arrow" viewBox="0 0 10 10" refX="13" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#526880"/></marker></defs><rect width="100%" height="100%" fill="#fff"/><text x="40" y="42" font-size="27" font-weight="700" fill="#203b55">Network comparison · ${html(s.label)}</text><text x="40" y="76" font-size="17" fill="#526880">Snapshot ${state.index+1}/${m.snapshots.length} · ${m.nodes.size} nodes retained · +${s.added.length} added · −${s.removed.length} removed · ${s.unchanged} unchanged</text>`;
     let minx=Infinity,miny=Infinity,maxx=-Infinity,maxy=-Infinity;
     m.positions.forEach(p=>{minx=Math.min(minx,p.x);miny=Math.min(miny,p.y);maxx=Math.max(maxx,p.x);maxy=Math.max(maxy,p.y);});
     if(!m.positions.size){minx=miny=0;maxx=maxy=1;}
@@ -382,7 +382,7 @@ window.TgapNetwork = (() => {
       const offset=40+i*1100;svg+=`<g transform="translate(${offset} ${top})"><rect width="${pw}" height="${ph}" rx="16" fill="#fbfcfe" stroke="#dde5ed"/><text x="24" y="32" font-size="20" font-weight="700" fill="#203b55">${side==='before'?'Original · before':'Transformed · after'}</text>`;
       const edges=s.edges.filter(e=>(side!=='before'||e.status!=='added')&&(side!=='after'||e.status!=='removed')&&projected.has(e.u)&&projected.has(e.v));
       const nodes=[...m.nodes].map(([id,n])=>({id,name:nameOf(n),...projected.get(id),r:s.touched.has(id)?7:4,important:s.touched.has(id)?1:0,degree:(s.adjacent.get(id)||[]).length}));
-      const drawEdge=e=>{const a=projected.get(e.u),b=projected.get(e.v);if(e.u===e.v)return `<path d="M ${a.x} ${a.y} C ${a.x-44} ${a.y-64}, ${a.x+44} ${a.y-64}, ${a.x} ${a.y}" fill="none" stroke="${colors[e.status]}" stroke-width="2" ${e.status==='removed'?'stroke-dasharray="7 5"':''}><title>${html(e.id+' · '+nodeName(m,e.u)+' · '+e.status)}</title></path>`;return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${colors[e.status]}" stroke-width="${e.status==='unchanged'?.7:2.5}" opacity="${e.status==='unchanged'?.35:1}" ${e.status==='removed'?'stroke-dasharray="7 5"':''}><title>${html(e.id+' · '+nodeName(m,e.u)+' ↔ '+nodeName(m,e.v)+' · '+e.status)}</title></line>`;};
+      const drawEdge=e=>{const a=projected.get(e.u),b=projected.get(e.v);if(e.u===e.v)return `<path d="M ${a.x} ${a.y} C ${a.x-44} ${a.y-64}, ${a.x+44} ${a.y-64}, ${a.x} ${a.y}" fill="none" stroke="${colors[e.status]}" stroke-width="2" ${e.status==='removed'?'stroke-dasharray="7 5"':''}><title>${html(e.id+' · '+nodeName(m,e.u)+' · '+e.status)}</title></path>`;return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${colors[e.status]}" marker-end="${m.view.directed?'url(#nx-arrow)':''}" stroke-width="${e.status==='unchanged'?.7:2.5}" opacity="${e.status==='unchanged'?.35:1}" ${e.status==='removed'?'stroke-dasharray="7 5"':''}><title>${html(e.id+' · '+nodeName(m,e.u)+(m.view.directed?' → ':' ↔ ')+nodeName(m,e.v)+' · '+e.status)}</title></line>`;};
       svg+=edges.filter(e=>e.status==='unchanged').map(drawEdge).join('')+edges.filter(e=>e.status!=='unchanged').map(drawEdge).join('');
       svg+=nodes.map(n=>`<circle cx="${n.x}" cy="${n.y}" r="${n.r}" fill="${colorOf(m.nodes.get(n.id))}" stroke="${n.important?'#486888':'white'}" stroke-width="${n.important?2.5:1}"><title>${html(n.name)}</title></circle>`).join('');
       const labelEdges=edges.filter(e=>e.status!=='unchanged'||e.key===state.edge).map(e=>({...e,a:projected.get(e.u),b:projected.get(e.v),selected:e.key===state.edge}));

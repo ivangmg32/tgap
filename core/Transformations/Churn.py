@@ -101,11 +101,11 @@ class ChurnTransformation(TemporalGraphTransformation):
         snapshots = _snapshots(x)
         if len(snapshots) < 2:
             return None
-        lastEdges = {_edgeKey(u, v) for u, v in snapshots[-1].edges()
+        lastEdges = {( (u,v) if snapshots[-1].is_directed() else _edgeKey(u,v)) for u, v in snapshots[-1].edges()
                      if self._isIntra(u, v)}
         distances = []
         for g in snapshots[:-1]:
-            gEdges = {_edgeKey(u, v) for u, v in g.edges()
+            gEdges = {((u,v) if g.is_directed() else _edgeKey(u,v)) for u, v in g.edges()
                       if self._isIntra(u, v)}
             union = gEdges | lastEdges
             if not union:
@@ -116,13 +116,13 @@ class ChurnTransformation(TemporalGraphTransformation):
 
     def transform(self, temporalGraph, delta):
         last = temporalGraph[-1]
-        lastEdges = {_edgeKey(u, v) for u, v in last.edges()}
+        lastEdges = {((u,v) if last.is_directed() else _edgeKey(u,v)) for u, v in last.edges()}
 
         result = []
         for t, g in enumerate(temporalGraph[:-1]):
             rng = random.Random(self.seed + t)  # deterministic per snapshot
             g = g.copy()
-            gEdges = {_edgeKey(u, v) for u, v in g.edges()}
+            gEdges = {((u,v) if g.is_directed() else _edgeKey(u,v)) for u, v in g.edges()}
 
             if delta < 0:
                 # --- CALM the history: flip disagreements into agreements ---
@@ -153,9 +153,10 @@ class ChurnTransformation(TemporalGraphTransformation):
                 nodes = sorted(g.nodes())
                 fresh = sorted(
                     (a, b)
-                    for i, a in enumerate(nodes) for b in nodes[i + 1:]
-                    if _edgeKey(a, b) not in gEdges
-                    and _edgeKey(a, b) not in lastEdges
+                    for i, a in enumerate(nodes) for b in (nodes if g.is_directed() else nodes[i + 1:])
+                    if a != b
+                    if ((a,b) if g.is_directed() else _edgeKey(a,b)) not in gEdges
+                    and ((a,b) if g.is_directed() else _edgeKey(a,b)) not in lastEdges
                     and self._isIntra(a, b)
                 )
                 n = min(round(delta * len(common)), len(common), len(fresh))

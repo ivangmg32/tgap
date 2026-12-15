@@ -38,7 +38,7 @@ from .Communities import asPartition, bridgeMatrix, interCommunityEdges
 
 
 def _edgeSet(graph):
-    return {frozenset(edge) for edge in graph.edges()}
+    return {tuple(edge) if graph.is_directed() else frozenset(edge) for edge in graph.edges()}
 
 
 def graphDifference(before, after):
@@ -53,9 +53,9 @@ def graphDifference(before, after):
     sorted reproducibly.
     '''
     beforeEdges, afterEdges = _edgeSet(before), _edgeSet(after)
-    removed = sorted(tuple(sorted(e)) for e in beforeEdges - afterEdges)
-    added = sorted(tuple(sorted(e)) for e in afterEdges - beforeEdges)
-    kept = sorted(tuple(sorted(e)) for e in beforeEdges & afterEdges)
+    removed = sorted((tuple(e) if before.is_directed() else tuple(sorted(e))) for e in beforeEdges - afterEdges)
+    added = sorted((tuple(e) if after.is_directed() else tuple(sorted(e))) for e in afterEdges - beforeEdges)
+    kept = sorted((tuple(e) if before.is_directed() else tuple(sorted(e))) for e in beforeEdges & afterEdges)
     touched = sorted({node for edge in removed + added for node in edge})
     return {"removed": removed, "added": added, "kept": kept,
             "nodes": touched}
@@ -164,12 +164,12 @@ def _candidateEdges(temporalGraph, communities=None, onlyBridges=False):
     universe = set()
     for graph in temporalGraph:
         for u, v in graph.edges():
-            universe.add(tuple(sorted((u, v))))
+            universe.add((u,v) if graph.is_directed() else tuple(sorted((u,v))))
     if onlyBridges and communities is not None:
         partition = asPartition(communities)
         bridges = set()
         for graph in temporalGraph:
-            bridges.update(tuple(sorted(e))
+            bridges.update(tuple(e) if graph.is_directed() else tuple(sorted(e))
                            for e in interCommunityEdges(graph, partition))
         universe &= bridges
     return sorted(universe)
@@ -470,7 +470,7 @@ def edgeTimeAttribution(temporalGraph, model, snapshotIndex=None,
     calls = 1
     rows = []
     for index in indices:
-        edges = sorted(tuple(sorted(e)) for e in temporalGraph[index].edges())
+        edges = sorted(tuple(e) if temporalGraph[index].is_directed() else tuple(sorted(e)) for e in temporalGraph[index].edges())
         total = len(edges)
         if topK is not None and topK < len(edges):
             degree = temporalGraph[index].degree()

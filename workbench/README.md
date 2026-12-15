@@ -101,7 +101,7 @@ through a proxy: forward only the application port.
 ## Experience
 
 1. **Laboratory:** choose a dataset, model, concepts, request size and seed.
-2. **Examples:** six complete scenarios, including real-data validity and a
+2. **Examples:** seven complete scenarios, including real-data validity and a
    custom transformer.
 3. **Getting started:** a five-step introduction designed for approximately
    13 minutes, with concrete example launch buttons.
@@ -141,7 +141,7 @@ impacts. The concept explainer still uses its original achieved-change math.
 
 ## Data and reproducibility
 
-Five synthetic datasets are generated from seeds. Eight processed real-data
+Five synthetic datasets are generated from seeds. Nine processed real-data
 fixtures preserve `temporal_evaluation` adapter output and original metadata,
 including retention and the frozen partition. Raw inputs remain in the research
 checkout's ignored `data/` folder. Participant requests never fetch raw data.
@@ -291,3 +291,15 @@ python workbench/tests/graph_browser_check.py --browser /usr/bin/google-chrome -
 It uses local synthetic fixtures, including 5,000 nodes and 25,000 original edges,
 without a server or participant credentials. Screenshots and local timing metrics
 are written to the output directory; `--skip-scale` runs only the functional checks.
+
+## Directed cyclic transaction study
+
+Laboratory and Examples now include **Directed transaction cycles** using the
+supplied 9,796-transfer / 100-account dataset. Choose dataset-default, directed,
+or undirected interpretation, three cycle concepts, maximum length, strict-time
+duration, sliding-window duration/stride and synthetic transfer amount strategy.
+**Cycle research** exports measured diagrams, flow tables, time witnesses and
+intervention side effects. Graph-mode selectors beside Laboratory figures rerun
+the same configuration. See [methodology and limitations](docs/directed-cycles.md).
+Legacy fixtures remain undirected by default; their original directions cannot
+be reconstructed. No fraud labels or trained TGNN results are invented.

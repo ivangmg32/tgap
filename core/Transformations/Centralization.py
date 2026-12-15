@@ -112,7 +112,7 @@ class CentralizationTransformation(TemporalGraphTransformation):
                 # hub's side; skip edges where neither endpoint is.
                 if self._sameSide(u, hub):
                     candidates.append((u, v))
-                elif self._sameSide(v, hub):
+                elif not g.is_directed() and self._sameSide(v, hub):
                     candidates.append((v, u))
             rng.shuffle(candidates)
             rewired = 0

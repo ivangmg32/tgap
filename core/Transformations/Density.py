@@ -99,7 +99,7 @@ class DensityTransformation(TemporalGraphTransformation):
             # between otherwise identical runs. Integer-labelled synthetic
             # graphs were unaffected (hash(int) == int), which is why this
             # survived the synthetic suite.
-            candidates = sorted(_edgeKey(*e) for e in nx.non_edges(g)
+            candidates = sorted((e if g.is_directed() else _edgeKey(*e)) for e in nx.non_edges(g)
                                 if self._isIntra(*e))
             g.add_edges_from(rng.sample(candidates, min(k, len(candidates))))
         elif k < 0:

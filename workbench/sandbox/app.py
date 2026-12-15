@@ -18,6 +18,7 @@ import sys
 import threading
 import time
 import uuid
+from typing import Literal
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
@@ -203,8 +204,14 @@ class Registration(Login):
 class Experiment(BaseModel):
     model_config = ConfigDict(extra='forbid')
     dataset: str = Field(default='stable',pattern=r'^[a-z][a-z0-9_-]{0,50}$')
+    graph_mode: Literal['auto','directed','undirected'] = 'auto'
+    cycle_window_days: int = Field(default=60,ge=1,le=365)
+    cycle_stride_days: int = Field(default=30,ge=1,le=365)
+    cycle_max_length: int = Field(default=4,ge=3,le=6)
+    cycle_max_span: int = Field(default=86400,ge=1,le=31536000)
+    amount_strategy: Literal['global_mean','neighbor_mean','existing_cycle'] = 'global_mean'
     model: str = 'persistence_bridge'
-    transformations: list[str] = Field(default=['bridge_width','centralization','density'],max_length=5)
+    transformations: list[str] = Field(default=['bridge_width','centralization','density'],max_length=8)
     delta: float = Field(default=0.1,ge=0.02,le=0.5)
     seed: int = Field(default=42,ge=0,le=100000)
     custom_code: str = Field(default='',max_length=12000)
@@ -763,7 +770,7 @@ class GuidedSweep(BaseModel):
     model_config = ConfigDict(extra='forbid')
     deltas: list[float] = Field(default=list(GUIDED.PAPER_DELTAS),min_length=1,max_length=5)
     models: list[str] = Field(default=list(MODELS),min_length=1,max_length=6)
-    concepts: list[str] = Field(default=list(TRANSFORMS),max_length=5)
+    concepts: list[str] = Field(default=list(TRANSFORMS),max_length=8)
     repeats: int = Field(default=2,ge=0,le=GUIDED.MAX_REPEATS)
     variation: Literal['transformation','graph'] = 'transformation'
     matched: bool = False
@@ -772,6 +779,12 @@ class GuidedSweep(BaseModel):
 
 class GuidedExperiment(BaseModel):
     model_config = ConfigDict(extra='forbid')
+    graph_mode: Literal['auto','directed','undirected'] = 'auto'
+    cycle_max_length: int = Field(default=4,ge=3,le=6)
+    cycle_max_span: int = Field(default=86400,ge=1,le=31536000)
+    cycle_window_days: int = Field(default=60,ge=1,le=365)
+    cycle_stride_days: int = Field(default=30,ge=1,le=365)
+    amount_strategy: Literal['global_mean','neighbor_mean','existing_cycle'] = 'global_mean'
     dataset: str = Field(pattern=r'^[a-z][a-z0-9_-]{0,50}$')
     model: str
     concept: str
@@ -863,6 +876,12 @@ def guided_catalogue(request: Request):
 
 class GuidedPreview(BaseModel):
     model_config = ConfigDict(extra='forbid')
+    graph_mode: Literal['auto','directed','undirected'] = 'auto'
+    cycle_max_length: int = Field(default=4,ge=3,le=6)
+    cycle_max_span: int = Field(default=86400,ge=1,le=31536000)
+    cycle_window_days: int = Field(default=60,ge=1,le=365)
+    cycle_stride_days: int = Field(default=30,ge=1,le=365)
+    amount_strategy: Literal['global_mean','neighbor_mean','existing_cycle'] = 'global_mean'
     dataset: str = Field(pattern=r'^[a-z][a-z0-9_-]{0,50}$')
     seed: int = Field(default=42,ge=0,le=100000)
     target_snapshot: Optional[int] = Field(default=None,ge=1,le=10000)
@@ -874,7 +893,7 @@ def guided_preview(form: GuidedPreview,request: Request):
     profile = guided_profile(form.dataset,form.seed)
     if form.target_snapshot is not None and form.target_snapshot>=profile['snapshots']:
         raise HTTPException(422,f"The target snapshot must be between 2 and {profile['snapshots']}.")
-    spec = dict(dataset=form.dataset,seed=form.seed,target_snapshot=form.target_snapshot)
+    spec = form.model_dump()
     try:
         return cached(('preview',json.dumps(spec,sort_keys=True)),lambda:GUIDED.preview(spec,guided_core(),DATA))
     except ValueError as error:

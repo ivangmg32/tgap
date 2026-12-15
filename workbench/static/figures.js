@@ -67,21 +67,22 @@ function visualComparisons(){
     edges:state.result.graph.edges.filter(e=>!state.result.graph.removed.some(r=>edgeKey(...r)===edgeKey(...e))).concat(state.result.graph.added),
     added:state.result.graph.added,removed:state.result.graph.removed}];
 }
-function edgeKey(a,b){return JSON.stringify([String(a),String(b)].sort());}
+function edgeKey(a,b){return JSON.stringify(state.result?.graph?.directed?[String(a),String(b)]:[String(a),String(b)].sort());}
 function svgFrame(title,content,width=720,height=350){
-  const r=state.result,caption=`TGAP | ${r.spec.dataset} | ${(state.catalogue?.models||[]).concat(typeof G!=='undefined'&&G.cat?G.cat.models:[]).find(m=>m.id===r.spec.model)?.name||r.spec.model} model | seed ${r.spec.seed} | ${r.request_hash.slice(0,8)}`;
+  const r=state.result,caption=`TGAP | ${r.graph?.directed?'Directed':'Undirected'} | ${r.spec.dataset} | ${(state.catalogue?.models||[]).concat(typeof G!=='undefined'&&G.cat?G.cat.models:[]).find(m=>m.id===r.spec.model)?.name||r.spec.model} model | seed ${r.spec.seed} | ${r.request_hash.slice(0,8)}`;
   function wrap(text,size){const max=Math.max(12,Math.floor((width-30)/(size*.62)));const lines=[];let line='';for(const word of text.split(' ')){if(line.length+word.length+1>max&&line){lines.push(line);line='';}if(word.length>max){if(line){lines.push(line);line='';}for(let i=0;i<word.length;i+=max)lines.push(word.slice(i,i+max));}else line+=(line?' ':'')+word;}if(line)lines.push(line);return lines;}
   const titles=wrap(title,18),footers=wrap(caption,14),header=18+titles.length*22,total=header+height+footers.length*18+20;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width} ${total}" role="img" aria-label="${esc(title)}" style="font-family:Arial,sans-serif;background:white"><title>${esc(title)}</title><rect width="${width}" height="${total}" fill="white"/>${titles.map((line,i)=>`<text x="15" y="${24+i*22}" font-size="18" font-weight="bold" fill="#29445f">${esc(line)}</text>`).join('')}<g transform="translate(0 ${header})">${content}</g>${footers.map((line,i)=>`<text x="15" y="${header+height+22+i*18}" font-size="14" fill="#61748c">${esc(line)}</text>`).join('')}</svg>`;
 }
-function figureCard(id,title,description,svg,caption,meaning=''){return `<figure class="figure-card"><div class="figure-heading"><h3>${esc(title)}</h3><div class="figure-downloads"><button class="text-button" data-save-svg="${id}">SVG</button><button class="text-button" data-save-png="${id}">PNG</button></div></div><p>${esc(description)}</p><div class="figure-canvas" id="${id}">${svg}</div>${meaning?easyBlock(meaning):''}<figcaption>${esc(caption)}</figcaption></figure>`;}
-function wireFigureDownloads(){
-  document.querySelectorAll('[data-save-svg]').forEach(button=>button.onclick=()=>{const svg=$(button.dataset.saveSvg).querySelector('svg');downloadText(new XMLSerializer().serializeToString(svg),`tgap-${state.job.slice(0,8)}-${button.dataset.saveSvg}.svg`,'image/svg+xml');});
-  document.querySelectorAll('[data-save-png]').forEach(button=>button.onclick=async()=>{
+function figureCard(id,title,description,svg,caption,meaning=''){return `<figure class="figure-card"><div class="figure-heading"><h3>${esc(title)}</h3><div class="figure-downloads"><label>Graph mode <select data-figure-mode><option value="directed" ${state.result?.graph?.directed?'selected':''}>Directed</option><option value="undirected" ${!state.result?.graph?.directed?'selected':''}>Undirected</option></select></label><button class="text-button" data-save-svg="${id}">SVG</button><button class="text-button" data-save-png="${id}">PNG</button></div></div><p>${esc(description)}</p><div class="figure-canvas" id="${id}">${svg}</div>${meaning?easyBlock(meaning):''}<figcaption>${esc(caption)}</figcaption></figure>`;}
+function wireFigureDownloads(root=document,job=state.job,onMode=rerunFigureMode){
+  root.querySelectorAll('[data-figure-mode]').forEach(select=>select.onchange=()=>onMode(select.value));
+  root.querySelectorAll('[data-save-svg]').forEach(button=>button.onclick=()=>{const svg=$(button.dataset.saveSvg).querySelector('svg');downloadText(new XMLSerializer().serializeToString(svg),`tgap-${job.slice(0,8)}-${button.dataset.saveSvg}.svg`,'image/svg+xml');});
+  root.querySelectorAll('[data-save-png]').forEach(button=>button.onclick=async()=>{
     try{const svg=$(button.dataset.savePng).querySelector('svg');const image=new Image();const xml=new XMLSerializer().serializeToString(svg);
       await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=reject;image.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(xml);});
       const box=svg.viewBox.baseVal;const canvas=document.createElement('canvas');canvas.width=box.width*2;canvas.height=box.height*2;canvas.getContext('2d').drawImage(image,0,0,canvas.width,canvas.height);
-      const anchor=document.createElement('a');anchor.download=`tgap-${state.job.slice(0,8)}-${button.dataset.savePng}.png`;anchor.href=canvas.toDataURL('image/png');anchor.click();
+      const anchor=document.createElement('a');anchor.download=`tgap-${job.slice(0,8)}-${button.dataset.savePng}.png`;anchor.href=canvas.toDataURL('image/png');anchor.click();
     }catch{toast('Could not create the PNG. Download the SVG instead.');}
   });
 }
@@ -124,9 +125,10 @@ function networkFigure(comparison){
   function panel(edges,offset,changed){
     const x=n=>offset+180+n.x*142,y=n=>188+n.y*124;
     content+=`<rect x="${offset+8}" y="35" width="344" height="300" fill="#f8fafc" rx="8"/><text x="${offset+180}" y="23" text-anchor="middle" font-size="18" fill="#29445f">${changed?'Transformed':'Original'} · last snapshot</text>`;
-    edges.filter(e=>e.every(n=>selected.has(String(n)))).slice(0,1600).forEach(e=>{const a=index.get(String(e[0])),b=index.get(String(e[1])),highlight=changed?added.has(edgeKey(...e)):removed.has(edgeKey(...e));content+=`<line x1="${x(a)}" y1="${y(a)}" x2="${x(b)}" y2="${y(b)}" stroke="${highlight?(changed?'#237e81':'#b56c38'):'#bbcbdc'}" stroke-width="${highlight?2:.7}" opacity="${highlight?1:.55}"/>`;});
+    edges.filter(e=>e.every(n=>selected.has(String(n)))).slice(0,1600).forEach(e=>{const a=index.get(String(e[0])),b=index.get(String(e[1])),highlight=changed?added.has(edgeKey(...e)):removed.has(edgeKey(...e));content+=`<line x1="${x(a)}" y1="${y(a)}" x2="${x(b)}" y2="${y(b)}" stroke="${highlight?(changed?'#237e81':'#b56c38'):'#bbcbdc'}" marker-end="${graph.directed?'url(#tx-arrow)':''}" stroke-width="${highlight?2:.7}" opacity="${highlight?1:.55}"/>`;});
     nodes.forEach(n=>{content+=`<circle cx="${x(n)}" cy="${y(n)}" r="${3+Math.min(n.degree/12,3)}" fill="${colors[n.community%colors.length]}" stroke="white" stroke-width="1.2"><title>${esc(n.id)} · community ${n.community+1}</title></circle>`;});
   }
+  content='<defs><marker id="tx-arrow" viewBox="0 0 10 10" refX="13" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#61748c"/></marker></defs>'+content;
   panel(graph.edges,0,false);panel(comparison.edges,360,true);
   content+='<text x="180" y="360" text-anchor="middle" font-size="15" fill="#b56c38">Orange edges are removed by the change</text><text x="540" y="360" text-anchor="middle" font-size="15" fill="#237e81">Teal edges are added by the change</text>';
   return svgFrame('Original and transformed network comparison',content,720,380);

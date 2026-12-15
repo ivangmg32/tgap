@@ -48,7 +48,7 @@ def _safeToRemove(graph, edges):
     # nx.bridges yields the cut-edges ("bridges" in the graph-theory
     # sense - an unfortunate naming clash with CATALYST's social bridges).
     cutEdges = set()
-    for u, v in nx.bridges(graph):
+    for u, v in nx.bridges(graph.to_undirected() if graph.is_directed() else graph):
         cutEdges.add((u, v))
         cutEdges.add((v, u))
     safe = [e for e in edges if e not in cutEdges]
@@ -108,6 +108,8 @@ def setBridgeWidth(graph, communities, targetWidth, rng, strict=False,
         crossPairs = [(a, b) for a in partition[i] for b in partition[j]]
         payableCommunities = (i, j)
 
+    if g.is_directed():
+        crossPairs += [(b,a) for a,b in crossPairs]
     bridges = interCommunityEdges(g, partition, pair)
     width = len(bridges)
     targetWidth = max(1, targetWidth)  # never sever the last tie
@@ -162,7 +164,7 @@ def setBridgeWidth(graph, communities, targetWidth, rng, strict=False,
         candidates = sorted(
             (a, b) for c in payableCommunities
             for a in partition[c] for b in partition[c]
-            if a < b and not g.has_edge(a, b))
+            if a != b and (g.is_directed() or a < b) and not g.has_edge(a, b))
         toAdd = rng.sample(candidates, min(len(toRemove), len(candidates)))
         if strict and len(toAdd) < len(toRemove):
             raise InfeasibleTransformation(

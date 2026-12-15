@@ -58,7 +58,7 @@ class DegreeCentralizationMetric(Metric):
             return 0.0  # centralization is undefined/trivial below 3 nodes
         degrees = [d for _, d in graph.degree()]
         maxDegree = max(degrees)
-        return sum(maxDegree - d for d in degrees) / ((n - 1) * (n - 2))
+        return sum(maxDegree - d for d in degrees) / ((2 if graph.is_directed() else 1) * (n - 1) * (n - 2))
 
 
 class BridgeWidthMetric(Metric):
@@ -138,6 +138,9 @@ class CohesionMetric(Metric):
         self.seed = seed
 
     def measure(self, graph):
+        # Directed cohesion explicitly measures the weak undirected projection.
+        if graph.is_directed():
+            graph = graph.to_undirected()
         # A disconnected graph has, by definition, zero cohesion.
         # (networkx would raise an error, so we check first.)
         if graph.number_of_nodes() < 2 or not nx.is_connected(graph):

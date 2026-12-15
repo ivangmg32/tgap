@@ -752,3 +752,9 @@ nav a.nav-sub .nav-icon{font-size:.8em}
 @media(max-width:720px){.nx-panels{grid-template-columns:minmax(0,1fr)}.nx-title{padding:18px 14px}.g-chart .nx-title h4{font-size:21px}.nx-linked{display:none}.nx-timeline{gap:8px;padding:14px 12px 4px}.nx-timeline>button{padding:10px 8px;font-size:11px}.nx-stats{padding:12px;gap:7px;grid-template-columns:repeat(2,minmax(0,1fr))}.nx-stats>div{padding:10px}.nx-stats b{font-size:22px}.nx-main{padding:10px}.nx-tools{padding:10px;gap:10px}.nx-tools>label{flex:1}.nx-tools select{width:100%}.nx-segment{width:100%}.nx-segment button{flex:1}.nx-zoom{margin-left:0;width:100%;justify-content:space-between}.nx-zoom button{flex:1;font-size:11px;padding:9px 6px}.nx-stage{height:420px}.nx-inspector{display:block;padding:14px}.nx-inspector-head{margin-bottom:12px}.nx-change-list{max-height:200px}.nx-legend{gap:8px 12px}.nx-search{gap:7px}.nx-search>label{font-size:11px}.nx-search-results{left:0}.nx-register{padding:12px}.nx-pagination>span{order:-1;flex-basis:100%;text-align:center}}
 .nx-stage-empty{position:absolute;inset:20%;z-index:5;display:flex;align-items:center;justify-content:center;text-align:center;font-size:13px;line-height:1.8;color:#62758a;pointer-events:none}
 .nx-stage-empty[hidden]{display:none}
+
+/* Graph interpretation controls also fit narrow chart cards. */
+.figure-heading{flex-wrap:wrap}
+.figure-downloads{flex-wrap:wrap;align-items:center}
+.figure-downloads label{display:flex;align-items:center;gap:6px;margin:0;font-size:12px}
+.figure-downloads select{width:auto;max-width:180px;padding:4px;font-size:12px}

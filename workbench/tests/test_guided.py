@@ -134,7 +134,7 @@ class GuidedRealDataTests(unittest.TestCase):
     def test_validity_reproduces_paper_table5_rates(self):
         # Validity is model-independent, so one model's 30 rows x 6 models equal Table 5.
         spec = guided_spec(dataset='email_eu_core', sweep=dict(deltas=[0.1, 0.25, 0.5], models=['persistence_bridge'],
-                           concepts=list(TRANSFORMS), repeats=0))
+                           concepts=[key for key in TRANSFORMS if not key.startswith('cycle_')], repeats=0))
         g = execute_guided(spec, SOURCE, DATA)['guided']
         counts = next(c for c in g['charts'] if c['id'] == 'validity_map')['data']['counts']
         self.assertEqual((counts['total']*6, counts['valid']*6, counts['edge_count_infeasible']*6, counts['saturated']*6), (180, 138, 30, 12))
@@ -173,7 +173,7 @@ class GuidedRealDataTests(unittest.TestCase):
                                       deltas=[0.1, 0.16, 0.25, 0.5], repeats=2))
         g = execute_guided(spec, SOURCE, DATA)['guided']
         self.assertEqual(g['stage_errors'], [])
-        self.assertEqual(len(g['matrix']['rows']), 288)
+        self.assertEqual(len(g['matrix']['rows']), len(MODELS)*(len(TRANSFORMS)+1)*4*2)
         self.assertTrue(all(c['measured'] == c['expected'] for c in g['matrix']['calls']))
         self.assertEqual(len(g['temporal']['panels']), len(MODELS))
         self.assertEqual(len(g['structure']['view']['snapshots']), 6)

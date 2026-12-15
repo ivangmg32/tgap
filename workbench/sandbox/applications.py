@@ -21,7 +21,7 @@ def application_measurements(spec, root, data_root, result):
     def measures(g):
         return {**{k: float(m.measure(g)) for k, m in metrics.items()},
                 'edges': g.number_of_edges(), 'active_nodes': sum(d > 0 for _, d in g.degree()),
-                'largest_component': max(map(len, nx.connected_components(g)), default=0) / max(1, len(g))}
+                'largest_component': max(map(len, (nx.weakly_connected_components(g) if g.is_directed() else nx.connected_components(g))), default=0) / max(1, len(g))}
 
     history = [dict(index=i, label=labels[i], **measures(g)) for i, g in enumerate(graphs)]
     target = {'persistence_bridge':'bridge', 'trend_bridge':'bridge',
@@ -50,7 +50,7 @@ def application_measurements(spec, root, data_root, result):
     positions = nx.spring_layout(union, seed=spec['seed'], iterations=35)
 
     def edge_set(g):
-        return {tuple(sorted((u,v), key=str)) for u,v in g.edges()}
+        return {((u,v) if g.is_directed() else tuple(sorted((u,v), key=str))) for u,v in g.edges()}
 
     def visual_edges(edges):
         eligible = sorted((e for e in edges if set(e) <= visible_set), key=lambda e: tuple(map(str,e)))
@@ -92,7 +92,7 @@ def application_measurements(spec, root, data_root, result):
                                **measures(changed[-1])))
     fixtures=Path(data_root)/'datasets'/f"{spec['dataset']}.json"
     return dict(version=1,model_calls=len(backtest)+(1 if target else 0)+len(robustness),history=history,forecast=forecast,scenarios=scenarios,robustness=robustness,
-                network=dict(nodes=[dict(id=n,community=comm.communityOf(n),x=float(positions[n][0]),y=float(positions[n][1])) for n in visible],
+                network=dict(directed=graphs[-1].is_directed(),nodes=[dict(id=n,community=comm.communityOf(n),x=float(positions[n][0]),y=float(positions[n][1])) for n in visible],
                              windows=windows,total_nodes=len(graphs[-1]),node_limit=100,edge_limit=2000),
                 provenance=dict(created_utc=datetime.now(timezone.utc).isoformat(),python=platform.python_version(),networkx=nx.__version__,
                                 fixture_sha256=hashlib.sha256(fixtures.read_bytes()).hexdigest() if fixtures.exists() else None,
